@@ -53,21 +53,21 @@ The ESM bundle imports `@fr0st/ui` and `@fr0st/query`. fQuery also imports `@fr0
 ```html
 <link
     rel="stylesheet"
-    href="https://cdn.jsdelivr.net/npm/@fr0st/ui@latest/dist/frost-ui.min.css">
+    href="https://cdn.jsdelivr.net/npm/@fr0st/ui@4/dist/frost-ui.min.css">
 <link
     rel="stylesheet"
-    href="https://cdn.jsdelivr.net/npm/@fr0st/ui-tagsinput@latest/dist/frost-ui-tagsinput.min.css">
+    href="https://cdn.jsdelivr.net/npm/@fr0st/ui-tagsinput@3/dist/frost-ui-tagsinput.min.css">
 <script type="importmap">
 {
     "imports": {
-        "@fr0st/core": "https://cdn.jsdelivr.net/npm/@fr0st/core@latest/dist/frost-core.esm.min.js",
-        "@fr0st/query": "https://cdn.jsdelivr.net/npm/@fr0st/query@latest/dist/fquery.esm.min.js",
-        "@fr0st/ui": "https://cdn.jsdelivr.net/npm/@fr0st/ui@latest/dist/frost-ui.esm.min.js"
+        "@fr0st/core": "https://cdn.jsdelivr.net/npm/@fr0st/core@4/dist/frost-core.esm.min.js",
+        "@fr0st/query": "https://cdn.jsdelivr.net/npm/@fr0st/query@5/dist/fquery.esm.min.js",
+        "@fr0st/ui": "https://cdn.jsdelivr.net/npm/@fr0st/ui@4/dist/frost-ui.esm.min.js"
     }
 }
 </script>
 <script type="module">
-    import TagsInput from 'https://cdn.jsdelivr.net/npm/@fr0st/ui-tagsinput@latest/dist/frost-ui-tagsinput.esm.min.js';
+    import TagsInput from 'https://cdn.jsdelivr.net/npm/@fr0st/ui-tagsinput@3/dist/frost-ui-tagsinput.esm.min.js';
 </script>
 ```
 
@@ -87,12 +87,12 @@ Load the bundles from your own copy or a CDN:
 <!-- or -->
 <link
     rel="stylesheet"
-    href="https://cdn.jsdelivr.net/npm/@fr0st/ui@latest/dist/frost-ui.min.css">
+    href="https://cdn.jsdelivr.net/npm/@fr0st/ui@4/dist/frost-ui.min.css">
 <link
     rel="stylesheet"
-    href="https://cdn.jsdelivr.net/npm/@fr0st/ui-tagsinput@latest/dist/frost-ui-tagsinput.min.css">
-<script src="https://cdn.jsdelivr.net/npm/@fr0st/ui@latest/dist/frost-ui-bundle.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@fr0st/ui-tagsinput@latest/dist/frost-ui-tagsinput.min.js"></script>
+    href="https://cdn.jsdelivr.net/npm/@fr0st/ui-tagsinput@3/dist/frost-ui-tagsinput.min.css">
+<script src="https://cdn.jsdelivr.net/npm/@fr0st/ui@4/dist/frost-ui-bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@fr0st/ui-tagsinput@3/dist/frost-ui-tagsinput.min.js"></script>
 <script>
     const { TagsInput } = globalThis.UI;
 </script>
@@ -135,19 +135,13 @@ Calling `TagsInput.init()` again returns the existing instance. Options are appl
 
 Options are resolved in this order:
 
-1. Component defaults
-2. The element's `data-ui-*` attributes
-3. Options passed to `TagsInput.init()`
-
-Resolved `instance.options` are shallow-frozen.
-
-Options resolve in this order:
-
 1. `TagsInput.defaults`
 2. The select's `data-ui-*` attributes
 3. Options passed to `TagsInput.init()`
 
- Set application-wide defaults before initializing components:
+Resolved `instance.options` are shallow-frozen.
+
+Set application-wide defaults before initializing components:
 
 ```js
 TagsInput.defaults.fullWidth = true;
@@ -503,7 +497,7 @@ The test server uses port `3019` by default. Set `PORT` to use a different port.
 
 `npm run test:headed` and `npm run test:ui` also use the existing bundles and open headed browsers or the Playwright UI.
 
-To view the demo, open `demo/index.html` in your browser after building.
+After building, open [`demo/index.html`](./demo/index.html) in your browser. The demo uses the local build and loads its dependencies from jsDelivr.
 
 ## License
 
