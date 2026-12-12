@@ -445,7 +445,7 @@ test.describe('TagsInput forms', () => {
         for (const listenerOrder of ['before', 'after']) {
             test(`retains an accepted reset when a later reset is canceled (listener=${listenerOrder})`, async ({ page }) => {
                 await page.clock.install({ time: 0 });
-                await page.clock.pauseAt(1000);
+                await page.clock.pauseAt(60000);
                 await page.evaluate((listenerOrder) => {
                     const form = $.findOne('#form');
                     let cancel = false;
@@ -511,4 +511,49 @@ test.describe('TagsInput forms', () => {
             await expect(page.locator('.tagsinput-menu')).toHaveCount(0);
         });
     });
+});
+
+test.describe('TagsInput form ownership', () => {
+    for (const placement of ['inside', 'outside']) {
+        test(`keeps the value and validity in sync ${placement} the owning form`, async ({ page }) => {
+            const instance = await page.evaluateHandle((placement) => {
+                $.setHtml(document.body,
+                    '<form id="owner"><label for="field">Fruit</label>' +
+                    '<select id="field" name="fruit" multiple required>' +
+                    '<option value="Banana">Banana</option></select>' +
+                    '<button type="reset">Reset</button></form>',
+                );
+
+                const field = $.findOne('#field');
+                if (placement === 'outside') {
+                    field.setAttribute('form', 'owner');
+                    document.body.append(field);
+                }
+
+                return UI.TagsInput.init(field, { minSearch: 0 });
+            }, placement);
+
+            const readState = () => instance.evaluate((control) => {
+                const form = $.findOne('#owner');
+                return {
+                    value: control.getValue(),
+                    submitted: new FormData(form).getAll('fruit'),
+                    valid: form.checkValidity(),
+                };
+            });
+
+            const initial = { value: [], submitted: [], valid: false };
+            expect(await readState()).toEqual(initial);
+
+            const fruit = page.getByRole('combobox', { name: 'Fruit' });
+            await fruit.click();
+            await fruit.pressSequentially('Ban');
+            await page.getByRole('option', { name: 'Banana' }).click();
+            await expect(page.getByRole('button', { name: 'Remove selection: Banana' })).toBeVisible();
+
+            await expect.poll(readState).toEqual({ value: ['Banana'], submitted: ['Banana'], valid: true });
+            await page.getByRole('button', { name: 'Reset' }).click();
+            await expect.poll(readState).toEqual(initial);
+        });
+    }
 });
