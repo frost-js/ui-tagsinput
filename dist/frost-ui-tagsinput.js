@@ -33,7 +33,16 @@ Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });
 _fr0st_query = __toESM(_fr0st_query, 1);
 
 // src/js/helpers.js
-/** @import { TagsInputValue } from './tags-input.js'; */
+/** @import { TagsInputPendingResults, TagsInputValue } from './tags-input.js'; */
+	/**
+	* Calls the provider's optional cancellation hook.
+	* @param {TagsInputPendingResults|null|undefined} result The pending result.
+	*/
+	function cancelResult(result) {
+		try {
+			result?.cancel?.();
+		} catch {}
+	}
 	/**
 	* Checks whether a node is the parent itself or one of its descendants.
 	* @param {Node} parent The parent node.
@@ -111,7 +120,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 	/**
 	* @callback TagsInputGetResults
 	* @this {TagsInput}
-	* @param {Omit<TagsInputRequest, 'signal'>} request The search request.
+	* @param {TagsInputRequest} request The search request.
 	* @returns {TagsInputPendingResults} Results or a promise, optionally exposing a cancel method.
 	*/
 	/**
@@ -289,7 +298,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 				this.#maxSelections = normalizeLimit(this.options.maxSelections);
 				this.#placeholderText = String(this.options.placeholder ?? "");
 				const data = this.options.data ?? [..._fr0st_query.default.getProperty(this.node, "options")].map((option) => _fr0st_query.default.getValue(option));
-				this.#data = normalizeValues(data);
+				this.#data = normalizeValues(data, this.options.trimValue);
 				this.#loadResults = _fr0st_query.default._debounce((request, id) => this.#fetchResults(request, id), this.options.debounce);
 				const focused = _fr0st_query.default.is(this.node, ":focus");
 				this.#render();
@@ -484,9 +493,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			this.#request = null;
 			this.#loading = false;
 			request?.controller.abort();
-			try {
-				request?.result?.cancel?.();
-			} catch {}
+			cancelResult(request?.result);
 			return Boolean(this.node && !this.#disposing && id === this.#requestId);
 		}
 		/**
@@ -683,7 +690,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 					...request,
 					signal: controller.signal
 				});
-				if (controller.signal.aborted) pending.result?.cancel?.();
+				if (controller.signal.aborted) cancelResult(pending.result);
 				const response = await pending.result;
 				if (!this.node || id !== this.#requestId) return;
 				if (!Array.isArray(response?.results)) throw new TypeError("TagsInput results must be an array");
@@ -691,7 +698,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 				else _fr0st_query.default.remove(_fr0st_query.default.children(this.#menuNode, "[role=\"status\"]"));
 				this.#offset = request.offset + response.results.length;
 				this.#showMore = Boolean(response.showMore) && response.results.length > 0;
-				this.#renderResults(normalizeValues(response.results));
+				this.#renderResults(normalizeValues(response.results, this.options.trimValue));
 			} catch {
 				if (this.node && id === this.#requestId) {
 					this.#showMore = false;
@@ -785,7 +792,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		#refreshData(records) {
 			if (this.options.data || this.options.getResults || !records.some((record) => record.type !== "attributes" || _fr0st_query.default.is(record.target, "option, optgroup"))) return false;
 			const values = [..._fr0st_query.default.getProperty(this.node, "options")].map((option) => _fr0st_query.default.getValue(option));
-			this.#data = normalizeValues(values);
+			this.#data = normalizeValues(values, this.options.trimValue);
 			return true;
 		}
 		/**
@@ -1038,7 +1045,8 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			const lookup = /* @__PURE__ */ new Map();
 			this.#disabledValues.clear();
 			for (const option of _fr0st_query.default.getProperty(this.node, "options")) {
-				const entry = _fr0st_query.default.getValue(option);
+				const raw = _fr0st_query.default.getValue(option);
+				const entry = options.trimValue ? raw.trim() : raw;
 				_fr0st_query.default.setProperty(option, { selected: false });
 				if (lookup.has(entry)) continue;
 				if (_fr0st_query.default.is(option, "[disabled], optgroup[disabled] > option")) this.#disabledValues.add(entry);

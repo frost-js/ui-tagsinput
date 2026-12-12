@@ -257,6 +257,39 @@ test.describe('TagsInput forms', () => {
             });
         }
 
+        test('excludes trimmed disabled values from suggestions, selections and form data', async ({ page }) => {
+            await page.evaluate(() => {
+                const node = $.findOne('#tags');
+                $.setHtml(node,
+                    '<option disabled selected value=" Off ">Off</option>' +
+                    '<optgroup disabled><option selected value=" Group ">Group</option></optgroup>' +
+                    '<option value=" On " disabled>Disabled duplicate</option>' +
+                    '<option value=" On ">First enabled</option><option value="On">Last enabled</option>',
+                );
+                UI.TagsInput.init(node, { minSearch: 0, trimValue: true });
+            });
+
+            const submitted = () => page.evaluate(() => new FormData($.findOne('#form')).getAll('fruit'));
+            expect(await submitted()).toEqual([]);
+
+            const control = page.getByRole('combobox');
+            await control.click();
+            await expect(page.getByRole('option')).toHaveText(['On']);
+            await control.fill('Off');
+            await control.press('Enter');
+            expect(await submitted()).toEqual([]);
+
+            await page.evaluate(() => $('#tags').tagsinput('setValue', ['Off', ' Group ', 'On']));
+            expect(await page.evaluate(() => $('#tags').tagsinput('getValue'))).toEqual(['On']);
+            await expect(page.locator('#tags option:checked')).toHaveText('First enabled');
+            expect(await submitted()).toEqual([' On ']);
+
+            await page.getByRole('button', { name: 'Reset' }).click();
+            await expect(page.locator('.tagsinput-selection')).toHaveCount(0);
+            expect(await submitted()).toEqual([]);
+            await expect(page.locator('#tags option')).toHaveCount(5);
+        });
+
         test('uses the first enabled duplicate and drops the tag when the last match is disabled', async ({ page }) => {
             await page.evaluate(() => {
                 const node = $.findOne('#tags');

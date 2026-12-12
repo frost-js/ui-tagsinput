@@ -1,6 +1,18 @@
-/** @import { TagsInputValue } from './tags-input.js'; */
+/** @import { TagsInputPendingResults, TagsInputValue } from './tags-input.js'; */
 
 import $ from '@fr0st/query';
+
+/**
+ * Calls the provider's optional cancellation hook.
+ * @param {TagsInputPendingResults|null|undefined} result The pending result.
+ */
+export function cancelResult(result) {
+    try {
+        result?.cancel?.();
+    } catch {
+        // A throwing hook must not interrupt cleanup or leave a rejection unobserved.
+    }
+}
 
 /**
  * Checks whether a node is the parent itself or one of its descendants.

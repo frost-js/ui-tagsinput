@@ -2,7 +2,16 @@ import { BaseComponent, Popper, generateId, initComponent, waitForTransition } f
 import $ from "@fr0st/query";
 
 // src/js/helpers.js
-/** @import { TagsInputValue } from './tags-input.js'; */
+/** @import { TagsInputPendingResults, TagsInputValue } from './tags-input.js'; */
+/**
+* Calls the provider's optional cancellation hook.
+* @param {TagsInputPendingResults|null|undefined} result The pending result.
+*/
+function cancelResult(result) {
+	try {
+		result?.cancel?.();
+	} catch {}
+}
 /**
 * Checks whether a node is the parent itself or one of its descendants.
 * @param {Node} parent The parent node.
@@ -80,7 +89,7 @@ var ariaAttributes = [
 /**
 * @callback TagsInputGetResults
 * @this {TagsInput}
-* @param {Omit<TagsInputRequest, 'signal'>} request The search request.
+* @param {TagsInputRequest} request The search request.
 * @returns {TagsInputPendingResults} Results or a promise, optionally exposing a cancel method.
 */
 /**
@@ -258,7 +267,7 @@ var TagsInput = class extends BaseComponent {
 			this.#maxSelections = normalizeLimit(this.options.maxSelections);
 			this.#placeholderText = String(this.options.placeholder ?? "");
 			const data = this.options.data ?? [...$.getProperty(this.node, "options")].map((option) => $.getValue(option));
-			this.#data = normalizeValues(data);
+			this.#data = normalizeValues(data, this.options.trimValue);
 			this.#loadResults = $._debounce((request, id) => this.#fetchResults(request, id), this.options.debounce);
 			const focused = $.is(this.node, ":focus");
 			this.#render();
@@ -453,9 +462,7 @@ var TagsInput = class extends BaseComponent {
 		this.#request = null;
 		this.#loading = false;
 		request?.controller.abort();
-		try {
-			request?.result?.cancel?.();
-		} catch {}
+		cancelResult(request?.result);
 		return Boolean(this.node && !this.#disposing && id === this.#requestId);
 	}
 	/**
@@ -652,7 +659,7 @@ var TagsInput = class extends BaseComponent {
 				...request,
 				signal: controller.signal
 			});
-			if (controller.signal.aborted) pending.result?.cancel?.();
+			if (controller.signal.aborted) cancelResult(pending.result);
 			const response = await pending.result;
 			if (!this.node || id !== this.#requestId) return;
 			if (!Array.isArray(response?.results)) throw new TypeError("TagsInput results must be an array");
@@ -660,7 +667,7 @@ var TagsInput = class extends BaseComponent {
 			else $.remove($.children(this.#menuNode, "[role=\"status\"]"));
 			this.#offset = request.offset + response.results.length;
 			this.#showMore = Boolean(response.showMore) && response.results.length > 0;
-			this.#renderResults(normalizeValues(response.results));
+			this.#renderResults(normalizeValues(response.results, this.options.trimValue));
 		} catch {
 			if (this.node && id === this.#requestId) {
 				this.#showMore = false;
@@ -754,7 +761,7 @@ var TagsInput = class extends BaseComponent {
 	#refreshData(records) {
 		if (this.options.data || this.options.getResults || !records.some((record) => record.type !== "attributes" || $.is(record.target, "option, optgroup"))) return false;
 		const values = [...$.getProperty(this.node, "options")].map((option) => $.getValue(option));
-		this.#data = normalizeValues(values);
+		this.#data = normalizeValues(values, this.options.trimValue);
 		return true;
 	}
 	/**
@@ -1007,7 +1014,8 @@ var TagsInput = class extends BaseComponent {
 		const lookup = /* @__PURE__ */ new Map();
 		this.#disabledValues.clear();
 		for (const option of $.getProperty(this.node, "options")) {
-			const entry = $.getValue(option);
+			const raw = $.getValue(option);
+			const entry = options.trimValue ? raw.trim() : raw;
 			$.setProperty(option, { selected: false });
 			if (lookup.has(entry)) continue;
 			if ($.is(option, "[disabled], optgroup[disabled] > option")) this.#disabledValues.add(entry);

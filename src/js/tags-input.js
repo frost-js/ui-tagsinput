@@ -2,7 +2,7 @@
 
 import $ from '@fr0st/query';
 import { BaseComponent, generateId, Popper, waitForTransition } from '@fr0st/ui';
-import { containsNode, normalizeLimit, normalizeText, normalizeValues } from './helpers.js';
+import { cancelResult, containsNode, normalizeLimit, normalizeText, normalizeValues } from './helpers.js';
 
 const window = $.getWindow();
 
@@ -50,7 +50,7 @@ const ariaAttributes = [
 /**
  * @callback TagsInputGetResults
  * @this {TagsInput}
- * @param {Omit<TagsInputRequest, 'signal'>} request The search request.
+ * @param {TagsInputRequest} request The search request.
  * @returns {TagsInputPendingResults} Results or a promise, optionally exposing a cancel method.
  */
 
@@ -247,7 +247,7 @@ export default class TagsInput extends BaseComponent {
             const data = this.options.data ?? [...$.getProperty(this.node, 'options')]
                 .map((option) => $.getValue(option));
 
-            this.#data = normalizeValues(data);
+            this.#data = normalizeValues(data, this.options.trimValue);
 
             this.#loadResults = $._debounce(
                 (request, id) => this.#fetchResults(request, id),
@@ -539,11 +539,7 @@ export default class TagsInput extends BaseComponent {
         // Abort listeners can synchronously dispose the component or start a new request.
         request?.controller.abort();
 
-        try {
-            request?.result?.cancel?.();
-        } catch {
-            // Consumer cancellation errors must not interrupt cleanup.
-        }
+        cancelResult(request?.result);
 
         return Boolean(this.node && !this.#disposing && id === this.#requestId);
     }
@@ -871,7 +867,7 @@ export default class TagsInput extends BaseComponent {
 
             // A provider can cancel the request before returning its cancellation hook.
             if (controller.signal.aborted) {
-                pending.result?.cancel?.();
+                cancelResult(pending.result);
             }
 
             const response = await pending.result;
@@ -892,7 +888,7 @@ export default class TagsInput extends BaseComponent {
 
             this.#offset = request.offset + response.results.length;
             this.#showMore = Boolean(response.showMore) && response.results.length > 0;
-            this.#renderResults(normalizeValues(response.results));
+            this.#renderResults(normalizeValues(response.results, this.options.trimValue));
         } catch {
             if (this.node && id === this.#requestId) {
                 this.#showMore = false;
@@ -1030,7 +1026,7 @@ export default class TagsInput extends BaseComponent {
         const values = [...$.getProperty(this.node, 'options')]
             .map((option) => $.getValue(option));
 
-        this.#data = normalizeValues(values);
+        this.#data = normalizeValues(values, this.options.trimValue);
 
         return true;
     }
@@ -1396,7 +1392,8 @@ export default class TagsInput extends BaseComponent {
         this.#disabledValues.clear();
 
         for (const option of $.getProperty(this.node, 'options')) {
-            const entry = $.getValue(option);
+            const raw = $.getValue(option);
+            const entry = options.trimValue ? raw.trim() : raw;
             $.setProperty(option, { selected: false });
 
             // A duplicate value is selectable if any matching option is enabled.

@@ -178,7 +178,7 @@ TagsInput.defaults.debounce = 300;
 | `showClear` | `boolean` | `true` | Show a keyboard-operable removal button beside each tag. |
 | `sortResults` | `function` | Normalized match position, then value | `(a, b, term) => number` for local sorting. |
 | `spacing` | `number` | `0` | Gap between the menu and control. |
-| `trimValue` | `boolean` | `false` | Trim selected values before validation and deduplication. |
+| `trimValue` | `boolean` | `false` | Trim tags and suggestions before matching, validation and deduplication. |
 | `validTag` | `function` | `(value) => !!value` | Validate each normalized string, including initial/API values. |
 
 Default `lang` values:
@@ -421,7 +421,7 @@ document.querySelector('#topics-form').addEventListener('submit', (event) => {
 
 The synchronized native select supplies submitted values; disabled fields are excluded. New tags create native options only when selected. Existing options keep their identity, labels, and defaults. `getValue()` follows selection order, while native `FormData` follows option order.
 
-TagsInput excludes disabled options and options in disabled groups from suggestions and selections, including typed tags. If several options share a value, the first enabled match is used.
+TagsInput excludes disabled options and options in disabled groups from suggestions and selections, including typed tags. If several options share a value, the first enabled match is used. With `trimValue: true`, TagsInput compares trimmed values and returns trimmed tags from `getValue()`. The form still submits the original value of the matched native option.
 
 Reset restores native defaults and asynchronously updates the chips, clears the search, and closes the menu. Generated options are removed when no longer selected unless explicitly marked `defaultSelected`. Canceled resets leave the current state intact; reset emits no component change event. External form association is supported. Reinitialize after changing the select's form owner.
 

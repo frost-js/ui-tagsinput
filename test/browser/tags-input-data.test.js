@@ -141,6 +141,31 @@ test.describe('TagsInput remote results', () => {
             expect(await page.evaluate(() => window.requests[0].cancelled)).toBe(true);
         });
 
+        test('observes rejection when a late cancel hook throws', async ({ page }) => {
+            await page.evaluate(() => {
+                window.cancellations = 0;
+                const component = UI.TagsInput.init($.findOne('#tags'), {
+                    debounce: 0,
+                    minSearch: 0,
+                    getResults({ signal }) {
+                        const result = new Promise((resolve, reject) => {
+                            signal.addEventListener('abort', () => reject(new Error('Aborted')), { once: true });
+                        });
+                        result.cancel = () => {
+                            window.cancellations++;
+                            throw new Error('Cancellation failed');
+                        };
+                        component.dispose();
+                        return result;
+                    },
+                });
+                component.show();
+            });
+
+            await expect.poll(() => page.evaluate(() => window.cancellations)).toBe(1);
+            await expect(page.locator('.tagsinput-menu')).toHaveCount(0);
+        });
+
         test('allows an abort listener to dispose the component during hide', async ({ page }) => {
             await page.evaluate(() => {
                 const component = UI.TagsInput.init($.findOne('#tags'), {
