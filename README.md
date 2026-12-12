@@ -429,6 +429,8 @@ document.querySelector('#topics-form').addEventListener('submit', (event) => {
 
 The synchronized native select supplies submitted values; disabled fields are excluded. New tags create native options only when selected. Existing options keep their identity, labels, and defaults. `getValue()` follows selection order, while native `FormData` follows option order.
 
+TagsInput excludes disabled options and options in disabled groups from suggestions and selections, including typed tags. If several options share a value, the first enabled match is used.
+
 Reset restores native defaults and asynchronously updates the chips, clears the search, and closes the menu. Generated options are removed when no longer selected unless explicitly marked `defaultSelected`. Canceled resets leave the current state intact; reset emits no component change event. External form association is supported. Reinitialize after changing the select's form owner.
 
 After changing native selections programmatically, dispatch a bubbling `change` event to synchronize the component. Native option additions/removals are observed when suggestions come from the select. With `data` or `getResults`, dispatch `change` after changing native options or selections. `update()` only refreshes the menu position.

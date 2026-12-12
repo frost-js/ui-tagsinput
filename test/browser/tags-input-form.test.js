@@ -233,6 +233,59 @@ test.describe('TagsInput forms', () => {
     });
 
     test.describe('submission', () => {
+        for (const { name, markup } of [
+            { name: 'a disabled option', markup: '<option disabled>Banana</option>' },
+            { name: 'a disabled group', markup: '<optgroup disabled><option>Banana</option></optgroup>' },
+        ]) {
+            test(`excludes values from ${name} when suggesting and confirming tags`, async ({ page }) => {
+                await page.evaluate((markup) => {
+                    const node = $.findOne('#tags');
+                    $.setHtml(node, '<option selected>Apple</option>' + markup);
+                    UI.TagsInput.init(node, { minSearch: 0 });
+                }, markup);
+
+                const control = page.getByRole('combobox');
+                await control.click();
+                await expect(page.getByRole('option')).toHaveText(['Apple']);
+                await control.fill('Banana');
+                await control.press('Enter');
+
+                await expect(page.locator('.tagsinput-selection')).toHaveText(['Apple']);
+                expect(await page.evaluate(() => $('#tags').tagsinput('getValue'))).toEqual(['Apple']);
+                expect(await page.evaluate(() => new FormData($.findOne('#form')).getAll('fruit'))).toEqual(['Apple']);
+                expect(await page.evaluate(() => window.changes)).toBe(0);
+            });
+        }
+
+        test('uses the first enabled duplicate and drops the tag when the last match is disabled', async ({ page }) => {
+            await page.evaluate(() => {
+                const node = $.findOne('#tags');
+                node.options[1].disabled = true;
+                node.add(new Option('Ripe banana', 'Banana'));
+                UI.TagsInput.init(node, { minSearch: 0 });
+            });
+
+            await page.getByRole('combobox').click();
+            await page.getByRole('option', { name: 'Banana', exact: true }).click();
+            await expect(page.locator('#tags option:checked')).toHaveText(['Apple label', 'Ripe banana']);
+            expect(await page.evaluate(() => new FormData($.findOne('#form')).getAll('fruit'))).toEqual(['Apple', 'Banana']);
+
+            await page.evaluate(() => $.setProperty($.findOne('#tags').options[2], 'disabled', true));
+            await expect(page.locator('.tagsinput-selection')).toHaveText(['Apple']);
+            expect(await page.evaluate(() => new FormData($.findOne('#form')).getAll('fruit'))).toEqual(['Apple']);
+        });
+
+        test('filters disabled values before applying the selection limit', async ({ page }) => {
+            await page.evaluate(() => {
+                const node = $.findOne('#tags');
+                node.options[1].disabled = true;
+                UI.TagsInput.init(node, { maxSelections: 1 }).setValue(['Banana', 'New']);
+            });
+
+            await expect(page.locator('.tagsinput-selection')).toHaveText(['New']);
+            expect(await page.evaluate(() => new FormData($.findOne('#form')).getAll('fruit'))).toEqual(['New']);
+        });
+
         test('updates FormData without emitting changes or replacing defaults', async ({ page }) => {
             await page.evaluate(() => UI.TagsInput.init($.findOne('#tags')).setValue(['Banana', 'New']));
             expect(await page.evaluate(() => new FormData($.findOne('#form')).getAll('fruit'))).toEqual(['Banana', 'New']);
@@ -243,6 +296,18 @@ test.describe('TagsInput forms', () => {
         test('excludes a disabled native control from FormData', async ({ page }) => {
             await page.evaluate(() => UI.TagsInput.init($.findOne('#tags')).disable());
             expect(await page.evaluate(() => new FormData($.findOne('#form')).has('fruit'))).toBe(false);
+        });
+
+        test('preserves the selection when enabling an initially disabled control', async ({ page }) => {
+            await page.evaluate(() => {
+                const node = $.findOne('#tags');
+                node.disabled = true;
+                UI.TagsInput.init(node);
+            });
+            await expect(page.locator('.tagsinput-selection')).toHaveText(['Apple']);
+            expect(await page.evaluate(() => new FormData($.findOne('#form')).has('fruit'))).toBe(false);
+            await page.evaluate(() => $('#tags').tagsinput('enable'));
+            expect(await page.evaluate(() => new FormData($.findOne('#form')).getAll('fruit'))).toEqual(['Apple']);
         });
 
         for (const value of ['Banana', 'New']) {

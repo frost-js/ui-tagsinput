@@ -193,6 +193,7 @@ export default class TagsInput extends BaseComponent {
     #ariaHidden;
     #container = null;
     #data = [];
+    #disabledValues = new Set();
     #focusedItem = null;
     #focusHandler = null;
     #form = null;
@@ -319,6 +320,7 @@ export default class TagsInput extends BaseComponent {
 
         this.#activeItems = [];
         this.#data = [];
+        this.#disabledValues.clear();
         this.#focusedItem = null;
         this.#generatedOptions.clear();
 
@@ -1255,7 +1257,7 @@ export default class TagsInput extends BaseComponent {
         const seen = new Set(this.#activeItems.map((element) => $.getAttribute(element, 'data-ui-value')));
 
         for (const value of results) {
-            if (seen.has(value)) {
+            if (seen.has(value) || this.#disabledValues.has(value)) {
                 continue;
             }
 
@@ -1374,6 +1376,28 @@ export default class TagsInput extends BaseComponent {
             return;
         }
 
+        const lookup = new Map();
+        this.#disabledValues.clear();
+
+        for (const option of $.getProperty(this.node, 'options')) {
+            const entry = $.getValue(option);
+            $.setProperty(option, { selected: false });
+
+            // A duplicate value is selectable if any matching option is enabled.
+            if (lookup.has(entry)) {
+                continue;
+            }
+
+            if ($.is(option, '[disabled], optgroup[disabled] > option')) {
+                this.#disabledValues.add(entry);
+            } else {
+                this.#disabledValues.delete(entry);
+                lookup.set(entry, option);
+            }
+        }
+
+        values = values.filter((entry) => !this.#disabledValues.has(entry));
+
         if (this.#maxSelections) {
             values = values.slice(0, this.#maxSelections);
         }
@@ -1382,16 +1406,6 @@ export default class TagsInput extends BaseComponent {
             values.some((entry, index) => entry !== this.#value[index]);
 
         this.#value = values;
-
-        const lookup = new Map();
-
-        for (const option of $.getProperty(this.node, 'options')) {
-            $.setProperty(option, { selected: false });
-
-            if (!lookup.has($.getValue(option))) {
-                lookup.set($.getValue(option), option);
-            }
-        }
 
         for (const entry of this.#value) {
             let option = lookup.get(entry);

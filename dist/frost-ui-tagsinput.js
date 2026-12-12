@@ -244,6 +244,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		#ariaHidden;
 		#container = null;
 		#data = [];
+		#disabledValues = /* @__PURE__ */ new Set();
 		#focusedItem = null;
 		#focusHandler = null;
 		#form = null;
@@ -331,6 +332,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			_fr0st_query.default.remove(this.#container);
 			this.#activeItems = [];
 			this.#data = [];
+			this.#disabledValues.clear();
 			this.#focusedItem = null;
 			this.#generatedOptions.clear();
 			this.#focusHandler = null;
@@ -954,7 +956,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		#renderResults(results) {
 			const seen = new Set(this.#activeItems.map((element) => _fr0st_query.default.getAttribute(element, "data-ui-value")));
 			for (const value of results) {
-				if (seen.has(value)) continue;
+				if (seen.has(value) || this.#disabledValues.has(value)) continue;
 				seen.add(value);
 				const element = this.#renderItem(value);
 				if (!this.node) return;
@@ -1022,14 +1024,22 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			const options = this.options;
 			let values = normalizeValues(value, options.trimValue).filter((entry) => options.validTag.call(this, entry));
 			if (!this.node) return;
+			const lookup = /* @__PURE__ */ new Map();
+			this.#disabledValues.clear();
+			for (const option of _fr0st_query.default.getProperty(this.node, "options")) {
+				const entry = _fr0st_query.default.getValue(option);
+				_fr0st_query.default.setProperty(option, { selected: false });
+				if (lookup.has(entry)) continue;
+				if (_fr0st_query.default.is(option, "[disabled], optgroup[disabled] > option")) this.#disabledValues.add(entry);
+				else {
+					this.#disabledValues.delete(entry);
+					lookup.set(entry, option);
+				}
+			}
+			values = values.filter((entry) => !this.#disabledValues.has(entry));
 			if (this.#maxSelections) values = values.slice(0, this.#maxSelections);
 			const changed = values.length !== this.#value.length || values.some((entry, index) => entry !== this.#value[index]);
 			this.#value = values;
-			const lookup = /* @__PURE__ */ new Map();
-			for (const option of _fr0st_query.default.getProperty(this.node, "options")) {
-				_fr0st_query.default.setProperty(option, { selected: false });
-				if (!lookup.has(_fr0st_query.default.getValue(option))) lookup.set(_fr0st_query.default.getValue(option), option);
-			}
 			for (const entry of this.#value) {
 				let option = lookup.get(entry);
 				if (!option) {
