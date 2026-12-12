@@ -24,6 +24,7 @@ const ariaAttributes = [
 /**
  * @typedef {object} TagsInputRequest
  * @property {number} offset The number of results already received.
+ * @property {AbortSignal} signal Aborted when the request becomes stale.
  * @property {string} [term] The search term, omitted when empty.
  */
 
@@ -49,7 +50,7 @@ const ariaAttributes = [
 /**
  * @callback TagsInputGetResults
  * @this {TagsInput}
- * @param {TagsInputRequest} request The search request.
+ * @param {Omit<TagsInputRequest, 'signal'>} request The search request.
  * @returns {TagsInputPendingResults} Results or a promise, optionally exposing a cancel method.
  */
 
@@ -194,6 +195,7 @@ export default class TagsInput extends BaseComponent {
     #container = null;
     #data = [];
     #disabledValues = new Set();
+    #disposing = false;
     #focusedItem = null;
     #focusHandler = null;
     #form = null;
@@ -286,12 +288,14 @@ export default class TagsInput extends BaseComponent {
 
     /** @inheritdoc */
     dispose() {
-        if (!this.node) {
+        if (!this.node || this.#disposing) {
             return;
         }
 
+        this.#disposing = true;
         this.#transitionId++;
         this.#cancelSearch();
+
         for (const timer of this.#resetTimers) {
             window.clearTimeout(timer);
         }
@@ -390,7 +394,10 @@ export default class TagsInput extends BaseComponent {
         this.#open = false;
         this.#refreshFocus();
 
-        this.#cancelSearch();
+        if (!this.#cancelSearch()) {
+            return;
+        }
+
         this.#scrollHandler.cancel();
 
         this.#focusItem(null);
@@ -519,20 +526,26 @@ export default class TagsInput extends BaseComponent {
 
     /**
      * Cancels queued and in-flight search requests.
+     * @returns {boolean} Whether cancellation left the component active without a newer request.
      */
     #cancelSearch() {
-        this.#requestId++;
+        const id = ++this.#requestId;
         this.#loadResults?.cancel();
 
         const request = this.#request;
         this.#request = null;
         this.#loading = false;
 
+        // Abort listeners can synchronously dispose the component or start a new request.
+        request?.controller.abort();
+
         try {
-            request?.cancel?.();
+            request?.result?.cancel?.();
         } catch {
-            // Consumer cancellation must not prevent cleanup or a newer search.
+            // Consumer cancellation errors must not interrupt cleanup.
         }
+
+        return Boolean(this.node && !this.#disposing && id === this.#requestId);
     }
 
     /**
@@ -840,7 +853,7 @@ export default class TagsInput extends BaseComponent {
 
     /**
      * Loads a remote result page, catching synchronous and asynchronous errors.
-     * @param {TagsInputRequest} request The request parameters.
+     * @param {Omit<TagsInputRequest, 'signal'>} request The request parameters.
      * @param {number} id The request generation.
      * @returns {Promise<void>} Resolves when the request settles.
      */
@@ -849,18 +862,19 @@ export default class TagsInput extends BaseComponent {
             return;
         }
 
+        const controller = new window.AbortController();
+        const pending = { controller, result: null };
+        this.#request = pending;
+
         try {
-            const result = this.options.getResults.call(this, request);
+            pending.result = this.options.getResults.call(this, { ...request, signal: controller.signal });
 
-            if (!this.node || id !== this.#requestId) {
-                result?.cancel?.();
-
-                return;
+            // A provider can cancel the request before returning its cancellation hook.
+            if (controller.signal.aborted) {
+                pending.result?.cancel?.();
             }
 
-            this.#request = result;
-
-            const response = await result;
+            const response = await pending.result;
 
             if (!this.node || id !== this.#requestId) {
                 return;
@@ -939,7 +953,9 @@ export default class TagsInput extends BaseComponent {
      * @param {number} [offset=0] The remote pagination offset.
      */
     #load(offset = 0) {
-        this.#cancelSearch();
+        if (!this.#cancelSearch()) {
+            return;
+        }
 
         if (!offset) {
             this.#clearResults();

@@ -64,36 +64,36 @@ $.ready(() => {
     const topics = ['Design', 'Development', 'Testing', 'Documentation'];
     const remoteCities = Array.from({ length: 35 }, (_, index) => `City ${String(index + 1).padStart(2, '0')}`);
 
-    /**
-     * Simulates a cancellable paginated service using local sample data.
-     * @param {object} request The search request.
-     * @param {number} request.offset The number of prior results.
-     * @param {string} [request.term] The search term.
-     * @returns {Promise} The delayed response with a cancel method.
-     */
-    const getResults = ({ offset, term = '' }) => {
-        let timer;
-        let rejectRequest;
-        const pending = new Promise((resolve, reject) => {
-            rejectRequest = reject;
-            timer = setTimeout((_) => {
-                if (term.toLowerCase() === 'error') {
-                    reject(new Error('Demo search failure'));
-                    return;
-                }
-
-                const matches = remoteCities.filter((value) => value.toLowerCase().includes(term.toLowerCase()));
-                resolve({
-                    results: matches.slice(offset, offset + 10),
-                    showMore: offset + 10 < matches.length,
-                });
-            }, 400);
-        });
-        pending.cancel = (_) => {
-            clearTimeout(timer);
-            rejectRequest(new DOMException('Search canceled', 'AbortError'));
+    const waitForNetwork = (duration, signal) => new Promise((resolve, reject) => {
+        const onAbort = () => {
+            globalThis.clearTimeout(timeout);
+            reject(signal.reason || new DOMException('The request was aborted.', 'AbortError'));
         };
-        return pending;
+        const timeout = globalThis.setTimeout(() => {
+            signal.removeEventListener('abort', onAbort);
+            resolve();
+        }, duration);
+
+        if (signal.aborted) {
+            onAbort();
+        } else {
+            signal.addEventListener('abort', onAbort, { once: true });
+        }
+    });
+
+    // Simulate an abortable service using local sample data.
+    const getResults = async ({ offset, signal, term = '' }) => {
+        await waitForNetwork(400, signal);
+
+        if (term.toLowerCase() === 'error') {
+            throw new Error('Demo search failure');
+        }
+
+        const matches = remoteCities.filter((item) => item.toLowerCase().includes(term.toLowerCase()));
+        return {
+            results: matches.slice(offset, offset + 10),
+            showMore: offset + 10 < matches.length,
+        };
     };
 
     // Initialize custom examples before the shared selector; init reuses existing instances.

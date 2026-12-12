@@ -87,6 +87,91 @@ test.describe('TagsInput remote results', () => {
     });
 
     test.describe('cancellation', () => {
+        test('aborts the search only when the owning form accepts a reset', async ({ page }) => {
+            await page.evaluate(() => {
+                const field = $.findOne('#tags');
+                const form = document.createElement('form');
+                form.id = 'owner';
+                document.body.append(form);
+                field.setAttribute('form', 'owner');
+
+                UI.TagsInput.init(field, {
+                    debounce: 0,
+                    minSearch: 0,
+                    getResults({ signal }) {
+                        window.signal = signal;
+                        return new Promise((_, reject) => {
+                            signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+                        });
+                    },
+                }).show();
+                form.addEventListener('reset', (event) => event.preventDefault(), { once: true });
+            });
+
+            await expect.poll(() => page.evaluate(() => window.signal instanceof window.AbortSignal)).toBe(true);
+            const owner = page.locator('#owner');
+            await owner.evaluate((form) => {
+                form.reset();
+                return new Promise((resolve) => setTimeout(resolve, 0));
+            });
+            expect(await page.evaluate(() => window.signal.aborted)).toBe(false);
+
+            await owner.evaluate((form) => form.reset());
+            await expect.poll(() => page.evaluate(() => window.signal.aborted)).toBe(true);
+            await expect(page.getByRole('listbox')).toHaveCount(0);
+        });
+
+        test('aborts before a provider that disposes the component returns its cancel hook', async ({ page }) => {
+            await page.evaluate(() => {
+                const component = UI.TagsInput.init($.findOne('#tags'), {
+                    debounce: 0,
+                    minSearch: 0,
+                    getResults(request) {
+                        const pending = window.getResults(request);
+                        component.dispose();
+                        window.aborted = request.signal.aborted;
+                        return pending;
+                    },
+                });
+                component.show();
+            });
+
+            await expect.poll(() => page.evaluate(() => window.requests.length)).toBe(1);
+            expect(await page.evaluate(() => window.aborted)).toBe(true);
+            expect(await page.evaluate(() => window.requests[0].cancelled)).toBe(true);
+        });
+
+        test('allows an abort listener to dispose the component during hide', async ({ page }) => {
+            await page.evaluate(() => {
+                const component = UI.TagsInput.init($.findOne('#tags'), {
+                    debounce: 0,
+                    minSearch: 0,
+                    getResults(request) {
+                        request.signal.addEventListener('abort', () => component.dispose(), { once: true });
+                        return window.getResults(request);
+                    },
+                });
+                component.show();
+            });
+
+            await expect.poll(() => page.evaluate(() => window.requests.length)).toBe(1);
+            await page.evaluate(() => $('#tags').tagsinput('hide'));
+            expect(await page.evaluate(() => window.requests[0].cancelled)).toBe(true);
+            await expect(page.locator('#tags')).toBeVisible();
+        });
+
+        test('keeps disabled native options out of remote suggestions', async ({ page }) => {
+            await page.evaluate(() => {
+                $.append('#tags', '<option disabled>Banana</option>');
+                UI.TagsInput.init($.findOne('#tags'), {
+                    debounce: 0, minSearch: 0, getResults: window.getResults,
+                }).show();
+            });
+            await expect.poll(() => page.evaluate(() => window.requests.length)).toBe(1);
+            await page.evaluate(() => window.requests[0].resolve({ results: ['Banana', 'Pear'] }));
+            await expect(page.getByRole('option')).toHaveText(['Pear']);
+        });
+
         test('cancels the previous search and ignores stale responses', async ({ page }) => {
             await page.evaluate(() => UI.TagsInput.init($.findOne('#tags'), {
                 getResults: window.getResults, debounce: 0,
@@ -97,7 +182,9 @@ test.describe('TagsInput remote results', () => {
             await expect.poll(() => page.evaluate(() => window.requests.length)).toBe(2);
             expect(await page.evaluate(() => window.requests[1].request.offset)).toBe(0);
             expect(await page.evaluate(() => window.requests[1].request.term)).toBe('new');
+            expect(await page.evaluate(() => window.requests[1].request.signal.aborted)).toBe(false);
             expect(await page.evaluate(() => window.requests[0].cancelled)).toBe(true);
+            expect(await page.evaluate(() => window.requests[0].request.signal.aborted)).toBe(true);
             await page.evaluate(() => {
                 window.requests[1].resolve({ results: ['New'] });
                 window.requests[0].resolve({ results: ['Old'], showMore: true });
@@ -131,6 +218,7 @@ test.describe('TagsInput remote results', () => {
                 }, method);
                 await expect(page.locator('.tagsinput-menu')).toHaveCount(0);
                 expect(await page.evaluate(() => window.requests[0].cancelled)).toBe(true);
+                expect(await page.evaluate(() => window.requests[0].request.signal.aborted)).toBe(true);
             });
         }
 
@@ -175,6 +263,10 @@ test.describe('TagsInput remote results', () => {
             await page.clock.runFor(251);
             expect(await page.evaluate(() => window.requests.length)).toBe(2);
             expect(await page.evaluate(() => window.requests[1].request.offset)).toBe(3);
+            expect(await page.evaluate(() => {
+                const [first, next] = window.requests.map(({ request }) => request.signal);
+                return first !== next && !first.aborted && !next.aborted;
+            })).toBe(true);
             await page.evaluate(() => window.requests[1].resolve({ results: ['Banana', 'Cherry'] }));
             await expect(page.getByRole('option')).toHaveText(['Apple', 'Banana', 'Cherry']);
         });

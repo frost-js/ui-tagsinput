@@ -89,6 +89,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 	/**
 	* @typedef {object} TagsInputRequest
 	* @property {number} offset The number of results already received.
+	* @property {AbortSignal} signal Aborted when the request becomes stale.
 	* @property {string} [term] The search term, omitted when empty.
 	*/
 	/**
@@ -110,7 +111,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 	/**
 	* @callback TagsInputGetResults
 	* @this {TagsInput}
-	* @param {TagsInputRequest} request The search request.
+	* @param {Omit<TagsInputRequest, 'signal'>} request The search request.
 	* @returns {TagsInputPendingResults} Results or a promise, optionally exposing a cancel method.
 	*/
 	/**
@@ -245,6 +246,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		#container = null;
 		#data = [];
 		#disabledValues = /* @__PURE__ */ new Set();
+		#disposing = false;
 		#focusedItem = null;
 		#focusHandler = null;
 		#form = null;
@@ -316,7 +318,8 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		}
 		/** @inheritdoc */
 		dispose() {
-			if (!this.node) return;
+			if (!this.node || this.#disposing) return;
+			this.#disposing = true;
 			this.#transitionId++;
 			this.#cancelSearch();
 			for (const timer of this.#resetTimers) window.clearTimeout(timer);
@@ -385,7 +388,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			if (!this.node || !this.#open || !_fr0st_query.default.triggerOne(this.node, "hide.ui.tagsinput") || !this.node) return;
 			this.#open = false;
 			this.#refreshFocus();
-			this.#cancelSearch();
+			if (!this.#cancelSearch()) return;
 			this.#scrollHandler.cancel();
 			this.#focusItem(null);
 			_fr0st_query.default.setAttribute(this.#searchInput, { "aria-expanded": false });
@@ -472,16 +475,19 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		}
 		/**
 		* Cancels queued and in-flight search requests.
+		* @returns {boolean} Whether cancellation left the component active without a newer request.
 		*/
 		#cancelSearch() {
-			this.#requestId++;
+			const id = ++this.#requestId;
 			this.#loadResults?.cancel();
 			const request = this.#request;
 			this.#request = null;
 			this.#loading = false;
+			request?.controller.abort();
 			try {
-				request?.cancel?.();
+				request?.result?.cancel?.();
 			} catch {}
+			return Boolean(this.node && !this.#disposing && id === this.#requestId);
 		}
 		/**
 		* Clears results and the editor's active descendant reference.
@@ -660,20 +666,25 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		}
 		/**
 		* Loads a remote result page, catching synchronous and asynchronous errors.
-		* @param {TagsInputRequest} request The request parameters.
+		* @param {Omit<TagsInputRequest, 'signal'>} request The request parameters.
 		* @param {number} id The request generation.
 		* @returns {Promise<void>} Resolves when the request settles.
 		*/
 		async #fetchResults(request, id) {
 			if (!this.node || id !== this.#requestId) return;
+			const controller = new window.AbortController();
+			const pending = {
+				controller,
+				result: null
+			};
+			this.#request = pending;
 			try {
-				const result = this.options.getResults.call(this, request);
-				if (!this.node || id !== this.#requestId) {
-					result?.cancel?.();
-					return;
-				}
-				this.#request = result;
-				const response = await result;
+				pending.result = this.options.getResults.call(this, {
+					...request,
+					signal: controller.signal
+				});
+				if (controller.signal.aborted) pending.result?.cancel?.();
+				const response = await pending.result;
 				if (!this.node || id !== this.#requestId) return;
 				if (!Array.isArray(response?.results)) throw new TypeError("TagsInput results must be an array");
 				if (!request.offset) this.#clearResults();
@@ -723,7 +734,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		* @param {number} [offset=0] The remote pagination offset.
 		*/
 		#load(offset = 0) {
-			this.#cancelSearch();
+			if (!this.#cancelSearch()) return;
 			if (!offset) {
 				this.#clearResults();
 				this.#offset = 0;

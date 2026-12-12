@@ -212,13 +212,13 @@ Selection normalization converts scalars/arrays to unique strings, removes nulli
 
 ### Asynchronous search and pagination
 
-`getResults(request)` returns `{ results: values, showMore?: boolean }` or a promise/thenable for that object. Callbacks run with the component as `this` when declared as ordinary functions.
+`getResults(request)` returns `{ results: values, showMore?: boolean }` or a promise/thenable for that object. Each request receives a fresh `AbortSignal`. Ordinary functions run with the component as `this`.
 
 | Request | Meaning |
 | --- | --- |
-| `{ offset: 0 }` | First page for an empty search; `term` is omitted. Requires `minSearch: 0`. |
-| `{ offset: 0, term: 'city' }` | First page for the search term. |
-| `{ offset: 10, term: 'city' }` | Next page; offset counts raw previously returned entries, including duplicates. |
+| `{ offset: 0, signal }` | First page for an empty search; `term` is omitted. Requires `minSearch: 0`. |
+| `{ offset: 0, term: 'city', signal }` | First page for the search term. |
+| `{ offset: 10, term: 'city', signal }` | Next page; offset counts raw previously returned entries, including duplicates. |
 
 ```js
 const cities = Array.from({ length: 35 }, (_, index) => `City ${index + 1}`);
@@ -239,25 +239,23 @@ TagsInput.init(document.querySelector('#tags'), {
 
 The callback owns remote filtering and ordering. Results are normalized to strings and deduplicated across pages. Scrolling near the bottom loads another page; short pages load automatically until the menu can scroll. Empty pages stop pagination even if `showMore` is true. An empty first page hides the menu; a later empty page keeps existing suggestions. Synchronous throws, rejected promises, and malformed responses show `lang.error`. Search again or reopen to retry.
 
-New searches, ineligible terms, successful hides, and disposal invalidate queued/in-flight work. Disabling requests a hide using the same cancellable lifecycle event. If the returned object has `cancel()`, TagsInput calls it; otherwise the operation may continue, but stale results are ignored. For example, a real service can return a cancellable fetch promise:
+Pass `signal` to `fetch` to stop work when a request becomes stale. This example expects the service to return a `results` array of strings.
 
 ```js
-function getResults({ offset, term = '' }) {
-    const controller = new AbortController();
-    const query = new URLSearchParams({ offset: String(offset), term });
-    const pending = fetch(`/api/tags?${query}`, { signal: controller.signal })
-        .then((response) => {
-            if (!response.ok) {
-                throw new Error('Unable to load tags');
-            }
-            return response.json(); // { results: ['Design', ...], showMore: true }
-        });
-    pending.cancel = () => controller.abort();
-    return pending;
+async function getResults({ offset, signal, term = '' }) {
+    const query = new URLSearchParams({ offset, term });
+    const response = await fetch(`/api/tags?${query}`, { signal });
+    if (!response.ok) {
+        throw new Error(`Request failed with ${response.status}`);
+    }
+
+    return response.json();
 }
 ```
 
-Return that promise directly so its `cancel` method remains available. `setValue()` is synchronous and accepts free-entry values without looking them up remotely; requests have no value-resolution variant.
+A new search, a term below `minSearch`, a successful hide or disposal aborts the active request, including pagination. Disabling the control or accepting a form reset requests a hide. `setValue()` accepts free-entry values synchronously without a remote lookup.
+
+If the returned object or promise exposes `cancel()`, TagsInput also calls it when aborting the request. Return that object directly to preserve the hook. Stale responses are ignored even if the provider continues running.
 
 ### Rendering and sanitization
 
