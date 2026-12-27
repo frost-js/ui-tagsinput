@@ -3,6 +3,7 @@
   isolation: isolate;
 }
 .tagsinput-container .btn-close::before {
+  -webkit-mask-size: 0.75em;
   mask-size: 0.75em;
 }
 
