@@ -466,6 +466,8 @@ Colors inherit Frost UI theme tokens. A menu appended outside a scoped theme nee
 
 Menus have a `10rem` minimum width, constrained to the available space. Customize it with `--ui-tagsinput-min-width` or the `$tagsinput-min-width` Sass variable. With `fullWidth`, the menu follows the control's width.
 
+The search input grows and shrinks with its text. It uses `field-sizing: content` where supported and falls back to measuring the text in JavaScript.
+
 ```css
 .tagsinput-menu {
     --ui-tagsinput-item-padding-y: .5rem;

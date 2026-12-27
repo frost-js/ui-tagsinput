@@ -64,6 +64,12 @@
   background: transparent;
   border: 0;
 }
+@supports (field-sizing: content) {
+  .tagsinput-input {
+    width: auto;
+    field-sizing: content;
+  }
+}
 
 .tagsinput-placeholder {
   color: var(--ui-tertiary-color);
@@ -118,6 +124,13 @@
   }
 }
 
+/* clean-css ignore:start */
+@starting-style {
+  .tagsinput-menu.show {
+    opacity: 0;
+  }
+}
+/* clean-css ignore:end */
 .tagsinput-item {
   clear: both;
   display: block;

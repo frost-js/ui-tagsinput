@@ -496,7 +496,9 @@ export default class TagsInput extends BaseComponent {
         }
 
         this.#createPopper();
-        $.css(this.#menuNode, 'opacity');
+        if (!window.CSSStartingStyleRule) {
+            $.css(this.#menuNode, 'opacity');
+        }
         $.addClass(this.#menuNode, 'show');
 
         waitForTransition(this.#menuNode, ['opacity']).then(() => {
@@ -1474,6 +1476,10 @@ export default class TagsInput extends BaseComponent {
      * Sizes the editor to its text.
      */
     #updateSearchWidth() {
+        if ($.css(this.#searchInput, 'field-sizing') === 'content') {
+            return;
+        }
+
         const span = $.create('span', {
             text: $.getValue(this.#searchInput),
             style: {

@@ -432,7 +432,7 @@ var TagsInput = class extends BaseComponent {
 		this.#load();
 		if (!this.node) return;
 		this.#createPopper();
-		$.css(this.#menuNode, "opacity");
+		if (!window.CSSStartingStyleRule) $.css(this.#menuNode, "opacity");
 		$.addClass(this.#menuNode, "show");
 		waitForTransition(this.#menuNode, ["opacity"]).then(() => {
 			if (this.node && id === this.#transitionId) $.triggerEvent(this.node, "shown.ui.tagsinput");
@@ -1058,6 +1058,7 @@ var TagsInput = class extends BaseComponent {
 	* Sizes the editor to its text.
 	*/
 	#updateSearchWidth() {
+		if ($.css(this.#searchInput, "field-sizing") === "content") return;
 		const span = $.create("span", {
 			text: $.getValue(this.#searchInput),
 			style: {
