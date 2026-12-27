@@ -1,8 +1,8 @@
 /** @import { Placement, Position } from '@fr0st/ui/src/js/popper/popper.js'; */
 
 import $ from '@fr0st/query';
-import { BaseComponent, generateId, Popper, waitForTransition } from '@fr0st/ui';
-import { cancelResult, containsNode, normalizeLimit, normalizeText, normalizeValues } from './helpers.js';
+import { BaseComponent, createMenuPopper, generateId, ProviderRequest, restoreMenuFocus, sizeInputToContent, supportsStartingStyle, syncMenuFocus, waitForTransition } from '@fr0st/ui';
+import { normalizeLimit, normalizeValues } from './helpers.js';
 
 const window = $.getWindow();
 
@@ -159,12 +159,12 @@ export default class TagsInput extends BaseComponent {
         renderSelection: (value) => value,
         sanitize: (input) => $.sanitize(input),
         isMatch(value, term) {
-            return normalizeText(value).includes(normalizeText(term));
+            return $._normalizeText(value).includes($._normalizeText(term));
         },
         sortResults(a, b, term) {
-            const aNormalized = normalizeText(a);
-            const bNormalized = normalizeText(b);
-            const termNormalized = normalizeText(term);
+            const aNormalized = $._normalizeText(a);
+            const bNormalized = $._normalizeText(b);
+            const termNormalized = $._normalizeText(term);
             const diff = aNormalized.indexOf(termNormalized) - bNormalized.indexOf(termNormalized);
 
             return diff || aNormalized.localeCompare(bNormalized);
@@ -211,8 +211,7 @@ export default class TagsInput extends BaseComponent {
     #placeholder = null;
     #placeholderText;
     #popper = null;
-    #request = null;
-    #requestId = 0;
+    #request = new ProviderRequest();
     #resetTimers = new Set();
     #scrollHandler = null;
     #searchInput = null;
@@ -495,8 +494,8 @@ export default class TagsInput extends BaseComponent {
             return;
         }
 
-        this.#createPopper();
-        if (!window.CSSStartingStyleRule) {
+        this.#popper ??= createMenuPopper(this.#menuNode, this.#toggle, this.options);
+        if (!supportsStartingStyle) {
             $.css(this.#menuNode, 'opacity');
         }
         $.addClass(this.#menuNode, 'show');
@@ -531,19 +530,9 @@ export default class TagsInput extends BaseComponent {
      * @returns {boolean} Whether cancellation left the component active without a newer request.
      */
     #cancelSearch() {
-        const id = ++this.#requestId;
         this.#loadResults?.cancel();
-
-        const request = this.#request;
-        this.#request = null;
         this.#loading = false;
-
-        // Abort listeners can synchronously dispose the component or start a new request.
-        request?.controller.abort();
-
-        cancelResult(request?.result);
-
-        return Boolean(this.node && !this.#disposing && id === this.#requestId);
+        return this.#request.cancel() && Boolean(this.node && !this.#disposing);
     }
 
     /**
@@ -553,34 +542,6 @@ export default class TagsInput extends BaseComponent {
         this.#focusItem(null);
         this.#activeItems = [];
         $.empty(this.#menuNode);
-    }
-
-    /**
-     * Positions the menu with the current UI Popper contract.
-     */
-    #createPopper() {
-        if (this.#popper) {
-            return;
-        }
-
-        const options = {
-            reference: this.#toggle,
-            placement: this.options.placement,
-            position: this.options.position,
-            fixed: this.options.fixed,
-            spacing: this.options.spacing,
-            minContact: this.options.minContact,
-        };
-
-        if (this.options.fullWidth) {
-            options.beforeUpdate = (node, reference) => {
-                const width = `${$.width(reference, { boxSize: $.BORDER_BOX })}px`;
-
-                $.setStyle(node, { width, minWidth: width, maxWidth: width });
-            };
-        }
-
-        this.#popper = new Popper(this.#menuNode, options);
     }
 
     /**
@@ -622,9 +583,9 @@ export default class TagsInput extends BaseComponent {
                 event.target :
                 $.closest(event.target, 'label')[0];
 
-            if ($.getProperty(label, 'control') === this.node && !containsNode(this.#container, event.target)) {
+            if ($.getProperty(label, 'control') === this.node && !$.containsNode(this.#container, event.target)) {
                 this.#focusHandler();
-            } else if (!containsNode(this.#container, event.target) && !containsNode(this.#menuNode, event.target)) {
+            } else if (!$.containsNode(this.#container, event.target) && !$.containsNode(this.#menuNode, event.target)) {
                 this.hide();
             }
         });
@@ -636,12 +597,12 @@ export default class TagsInput extends BaseComponent {
 
         $.addEvent(this.#container, 'focusout.ui.tagsinput', (event) => {
             // Focusout can checkpoint microtasks before the next control gains focus.
-            if (containsNode(this.#container, event.relatedTarget)) {
+            if ($.containsNode(this.#container, event.relatedTarget)) {
                 return;
             }
 
             queueMicrotask(() => {
-                if (!this.node || containsNode(this.#container, this.node.ownerDocument.activeElement)) {
+                if (!this.node || $.containsNode(this.#container, this.node.ownerDocument.activeElement)) {
                     return;
                 }
 
@@ -667,7 +628,7 @@ export default class TagsInput extends BaseComponent {
                 this.#refreshPlaceholder();
 
                 if (this.node) {
-                    this.#updateSearchWidth();
+                    sizeInputToContent(this.#searchInput);
                 }
             });
         });
@@ -730,7 +691,7 @@ export default class TagsInput extends BaseComponent {
                 return;
             }
 
-            this.#updateSearchWidth();
+            sizeInputToContent(this.#searchInput);
             this.#refreshPlaceholder();
 
             if (this.#open) {
@@ -856,25 +817,16 @@ export default class TagsInput extends BaseComponent {
      * @returns {Promise<void>} Resolves when the request settles.
      */
     async #fetchResults(request, id) {
-        if (!this.node || id !== this.#requestId) {
+        if (!this.node || id !== this.#request.generation) {
             return;
         }
 
-        const controller = new window.AbortController();
-        const pending = { controller, result: null };
-        this.#request = pending;
-
         try {
-            pending.result = this.options.getResults.call(this, { ...request, signal: controller.signal });
+            const response = await this.#request.start((signal) =>
+                this.options.getResults.call(this, { ...request, signal }),
+            );
 
-            // A provider can cancel the request before returning its cancellation hook.
-            if (controller.signal.aborted) {
-                cancelResult(pending.result);
-            }
-
-            const response = await pending.result;
-
-            if (!this.node || id !== this.#requestId) {
+            if (!this.node || id !== this.#request.generation) {
                 return;
             }
 
@@ -892,14 +844,14 @@ export default class TagsInput extends BaseComponent {
             this.#showMore = Boolean(response.showMore) && response.results.length > 0;
             this.#renderResults(normalizeValues(response.results, this.options.trimValue));
         } catch {
-            if (this.node && id === this.#requestId) {
+            if (this.node && id === this.#request.generation) {
                 this.#showMore = false;
                 $.remove($.children(this.#menuNode, '[role="status"]'));
                 this.#renderInfo(this.options.lang.error);
             }
         } finally {
-            if (this.node && id === this.#requestId) {
-                this.#request = null;
+            if (this.node && id === this.#request.generation) {
+                this.#request.finish(id);
                 this.#loading = false;
                 this.update();
 
@@ -980,7 +932,7 @@ export default class TagsInput extends BaseComponent {
         } else if (typeof this.options.getResults === 'function') {
             this.#loading = true;
             this.#renderInfo(this.options.lang.loading);
-            this.#loadResults(term ? { offset, term } : { offset }, this.#requestId);
+            this.#loadResults(term ? { offset, term } : { offset }, this.#request.generation);
         } else {
             this.#renderResults(this.#getLocalResults(term));
         }
@@ -1008,7 +960,7 @@ export default class TagsInput extends BaseComponent {
 
         this.#refreshPlaceholder();
         this.#refreshState();
-        this.#updateSearchWidth();
+        sizeInputToContent(this.#searchInput);
     }
 
     /**
@@ -1037,14 +989,7 @@ export default class TagsInput extends BaseComponent {
      * Keeps focus styling while the editor, a removal button, or the menu is active.
      */
     #refreshFocus() {
-        const focused = !$.is(this.node, ':disabled') &&
-            (this.#open || containsNode(this.#container, this.node.ownerDocument.activeElement));
-
-        if (focused) {
-            $.addClass(this.#toggle, this.constructor.classes.focus);
-        } else {
-            $.removeClass(this.#toggle, this.constructor.classes.focus);
-        }
+        syncMenuFocus(this.node, this.#container, this.#toggle, this.#open, this.constructor.classes.focus);
     }
 
     /**
@@ -1328,12 +1273,7 @@ export default class TagsInput extends BaseComponent {
      * @param {string|null} value The option value key.
      */
     #restoreFocus(value) {
-        const element = this.#activeItems.find((item) => $.getAttribute(item, 'data-ui-value') === value);
-
-        if (element) {
-            this.#focusItem(element);
-            $._callDomMethod(element, 'scrollIntoView', { block: 'nearest' });
-        }
+        restoreMenuFocus(this.#activeItems, value, (element) => this.#focusItem(element));
     }
 
     /**
@@ -1359,7 +1299,7 @@ export default class TagsInput extends BaseComponent {
             return;
         }
 
-        this.#updateSearchWidth();
+        sizeInputToContent(this.#searchInput);
 
         if (this.options.closeOnSelect) {
             this.hide();
@@ -1436,7 +1376,7 @@ export default class TagsInput extends BaseComponent {
 
         for (const option of this.#generatedOptions) {
             if (
-                !containsNode(this.node, option) ||
+                !$.containsNode(this.node, option) ||
                 !$.getProperty(option, 'selected') && !$.getProperty(option, 'defaultSelected')
             ) {
                 $.remove(option);
@@ -1470,30 +1410,5 @@ export default class TagsInput extends BaseComponent {
                 data: { skipUpdate: true },
             });
         }
-    }
-
-    /**
-     * Sizes the editor to its text.
-     */
-    #updateSearchWidth() {
-        if ($.css(this.#searchInput, 'field-sizing') === 'content') {
-            return;
-        }
-
-        const span = $.create('span', {
-            text: $.getValue(this.#searchInput),
-            style: {
-                position: 'absolute',
-                visibility: 'hidden',
-                font: $.css(this.#searchInput, 'font'),
-                letterSpacing: $.css(this.#searchInput, 'letterSpacing'),
-                whiteSpace: 'pre',
-            },
-        });
-        $.append(this.node.ownerDocument.body, span);
-
-        $.setStyle(this.#searchInput, 'width', `${$.width(span) + 2}px`);
-
-        $.remove(span);
     }
 }

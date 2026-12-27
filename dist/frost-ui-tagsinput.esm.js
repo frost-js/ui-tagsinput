@@ -1,26 +1,8 @@
-import { BaseComponent, Popper, generateId, initComponent, waitForTransition } from "@fr0st/ui";
+import { BaseComponent, ProviderRequest, createMenuPopper, generateId, initComponent, restoreMenuFocus, sizeInputToContent, supportsStartingStyle, syncMenuFocus, waitForTransition } from "@fr0st/ui";
 import $ from "@fr0st/query";
 
 // src/js/helpers.js
-/** @import { TagsInputPendingResults, TagsInputValue } from './tags-input.js'; */
-/**
-* Calls the provider's optional cancellation hook.
-* @param {TagsInputPendingResults|null|undefined} result The pending result.
-*/
-function cancelResult(result) {
-	try {
-		result?.cancel?.();
-	} catch {}
-}
-/**
-* Checks whether a node is the parent itself or one of its descendants.
-* @param {Node} parent The parent node.
-* @param {Node|null} node The node to check.
-* @returns {boolean} Whether the parent contains the node.
-*/
-function containsNode(parent, node) {
-	return Boolean(node) && ($.isSame(parent, node) || $.hasDescendent(parent, node));
-}
+/** @import { TagsInputValue } from './tags-input.js'; */
 /**
 * Normalizes a selection limit to a nonnegative integer.
 * @param {number} value The requested limit.
@@ -29,14 +11,6 @@ function containsNode(parent, node) {
 function normalizeLimit(value) {
 	const number = Number(value);
 	return Number.isFinite(number) ? Math.max(0, Math.floor(number)) : 0;
-}
-/**
-* Normalizes text for case- and accent-insensitive matching and sorting.
-* @param {string} value The text.
-* @returns {string} The normalized text.
-*/
-function normalizeText(value) {
-	return String(value).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 }
 /**
 * Copies scalar or array values into unique strings, excluding nullish values.
@@ -191,12 +165,12 @@ var TagsInput = class extends BaseComponent {
 		renderSelection: (value) => value,
 		sanitize: (input) => $.sanitize(input),
 		isMatch(value, term) {
-			return normalizeText(value).includes(normalizeText(term));
+			return $._normalizeText(value).includes($._normalizeText(term));
 		},
 		sortResults(a, b, term) {
-			const aNormalized = normalizeText(a);
-			const bNormalized = normalizeText(b);
-			const termNormalized = normalizeText(term);
+			const aNormalized = $._normalizeText(a);
+			const bNormalized = $._normalizeText(b);
+			const termNormalized = $._normalizeText(term);
 			return aNormalized.indexOf(termNormalized) - bNormalized.indexOf(termNormalized) || aNormalized.localeCompare(bNormalized);
 		},
 		validTag: (value) => Boolean(value),
@@ -240,8 +214,7 @@ var TagsInput = class extends BaseComponent {
 	#placeholder = null;
 	#placeholderText;
 	#popper = null;
-	#request = null;
-	#requestId = 0;
+	#request = new ProviderRequest();
 	#resetTimers = /* @__PURE__ */ new Set();
 	#scrollHandler = null;
 	#searchInput = null;
@@ -431,8 +404,8 @@ var TagsInput = class extends BaseComponent {
 		$.setAttribute(this.#searchInput, { "aria-expanded": "true" });
 		this.#load();
 		if (!this.node) return;
-		this.#createPopper();
-		if (!window.CSSStartingStyleRule) $.css(this.#menuNode, "opacity");
+		this.#popper ??= createMenuPopper(this.#menuNode, this.#toggle, this.options);
+		if (!supportsStartingStyle) $.css(this.#menuNode, "opacity");
 		$.addClass(this.#menuNode, "show");
 		waitForTransition(this.#menuNode, ["opacity"]).then(() => {
 			if (this.node && id === this.#transitionId) $.triggerEvent(this.node, "shown.ui.tagsinput");
@@ -456,14 +429,9 @@ var TagsInput = class extends BaseComponent {
 	* @returns {boolean} Whether cancellation left the component active without a newer request.
 	*/
 	#cancelSearch() {
-		const id = ++this.#requestId;
 		this.#loadResults?.cancel();
-		const request = this.#request;
-		this.#request = null;
 		this.#loading = false;
-		request?.controller.abort();
-		cancelResult(request?.result);
-		return Boolean(this.node && !this.#disposing && id === this.#requestId);
+		return this.#request.cancel() && Boolean(this.node && !this.#disposing);
 	}
 	/**
 	* Clears results and the editor's active descendant reference.
@@ -472,29 +440,6 @@ var TagsInput = class extends BaseComponent {
 		this.#focusItem(null);
 		this.#activeItems = [];
 		$.empty(this.#menuNode);
-	}
-	/**
-	* Positions the menu with the current UI Popper contract.
-	*/
-	#createPopper() {
-		if (this.#popper) return;
-		const options = {
-			reference: this.#toggle,
-			placement: this.options.placement,
-			position: this.options.position,
-			fixed: this.options.fixed,
-			spacing: this.options.spacing,
-			minContact: this.options.minContact
-		};
-		if (this.options.fullWidth) options.beforeUpdate = (node, reference) => {
-			const width = `${$.width(reference, { boxSize: $.BORDER_BOX })}px`;
-			$.setStyle(node, {
-				width,
-				minWidth: width,
-				maxWidth: width
-			});
-		};
-		this.#popper = new Popper(this.#menuNode, options);
 	}
 	/**
 	* Attaches input, native form, and lifecycle events.
@@ -521,17 +466,17 @@ var TagsInput = class extends BaseComponent {
 		this.listen(this.node.ownerDocument, "click.ui.tagsinput", (event) => {
 			if (!this.node) return;
 			const label = $.is(event.target, "label") ? event.target : $.closest(event.target, "label")[0];
-			if ($.getProperty(label, "control") === this.node && !containsNode(this.#container, event.target)) this.#focusHandler();
-			else if (!containsNode(this.#container, event.target) && !containsNode(this.#menuNode, event.target)) this.hide();
+			if ($.getProperty(label, "control") === this.node && !$.containsNode(this.#container, event.target)) this.#focusHandler();
+			else if (!$.containsNode(this.#container, event.target) && !$.containsNode(this.#menuNode, event.target)) this.hide();
 		});
 		$.addEvent(this.#container, "focusin.ui.tagsinput", () => {
 			this.#refreshFocus();
 			this.#refreshPlaceholder();
 		});
 		$.addEvent(this.#container, "focusout.ui.tagsinput", (event) => {
-			if (containsNode(this.#container, event.relatedTarget)) return;
+			if ($.containsNode(this.#container, event.relatedTarget)) return;
 			queueMicrotask(() => {
-				if (!this.node || containsNode(this.#container, this.node.ownerDocument.activeElement)) return;
+				if (!this.node || $.containsNode(this.#container, this.node.ownerDocument.activeElement)) return;
 				if (!$.is(this.node, ":disabled") && $.getValue(this.#searchInput)) {
 					if (this.options.confirmOnBlur) this.#selectValue($.getValue(this.#searchInput), false);
 					else if (this.options.clearOnBlur) $.setValue(this.#searchInput, "");
@@ -541,7 +486,7 @@ var TagsInput = class extends BaseComponent {
 				if (!this.node) return;
 				this.#refreshFocus();
 				this.#refreshPlaceholder();
-				if (this.node) this.#updateSearchWidth();
+				if (this.node) sizeInputToContent(this.#searchInput);
 			});
 		});
 		$.addEvent(this.#container, "click.ui.tagsinput", (event) => {
@@ -565,7 +510,7 @@ var TagsInput = class extends BaseComponent {
 		$.addEventDelegate(this.#menuNode, "mouseover.ui.tagsinput", "[data-ui-action=\"select\"]", (event) => this.#focusItem(event.currentTarget));
 		$.addEvent(this.#searchInput, "input.ui.tagsinput", (event) => {
 			if ($.is(this.node, ":disabled") || event.isComposing) return;
-			this.#updateSearchWidth();
+			sizeInputToContent(this.#searchInput);
 			this.#refreshPlaceholder();
 			if (this.#open) this.#load();
 			else this.show();
@@ -647,21 +592,13 @@ var TagsInput = class extends BaseComponent {
 	* @returns {Promise<void>} Resolves when the request settles.
 	*/
 	async #fetchResults(request, id) {
-		if (!this.node || id !== this.#requestId) return;
-		const controller = new window.AbortController();
-		const pending = {
-			controller,
-			result: null
-		};
-		this.#request = pending;
+		if (!this.node || id !== this.#request.generation) return;
 		try {
-			pending.result = this.options.getResults.call(this, {
+			const response = await this.#request.start((signal) => this.options.getResults.call(this, {
 				...request,
-				signal: controller.signal
-			});
-			if (controller.signal.aborted) cancelResult(pending.result);
-			const response = await pending.result;
-			if (!this.node || id !== this.#requestId) return;
+				signal
+			}));
+			if (!this.node || id !== this.#request.generation) return;
 			if (!Array.isArray(response?.results)) throw new TypeError("TagsInput results must be an array");
 			if (!request.offset) this.#clearResults();
 			else $.remove($.children(this.#menuNode, "[role=\"status\"]"));
@@ -669,14 +606,14 @@ var TagsInput = class extends BaseComponent {
 			this.#showMore = Boolean(response.showMore) && response.results.length > 0;
 			this.#renderResults(normalizeValues(response.results, this.options.trimValue));
 		} catch {
-			if (this.node && id === this.#requestId) {
+			if (this.node && id === this.#request.generation) {
 				this.#showMore = false;
 				$.remove($.children(this.#menuNode, "[role=\"status\"]"));
 				this.#renderInfo(this.options.lang.error);
 			}
 		} finally {
-			if (this.node && id === this.#requestId) {
-				this.#request = null;
+			if (this.node && id === this.#request.generation) {
+				this.#request.finish(id);
 				this.#loading = false;
 				this.update();
 				if (this.#showMore && $.height(this.#menuNode, { boxSize: $.SCROLL_BOX }) <= $.height(this.#menuNode)) this.#scrollHandler();
@@ -732,7 +669,7 @@ var TagsInput = class extends BaseComponent {
 			this.#loadResults(term ? {
 				offset,
 				term
-			} : { offset }, this.#requestId);
+			} : { offset }, this.#request.generation);
 		} else this.#renderResults(this.#getLocalResults(term));
 		this.update();
 	}
@@ -751,7 +688,7 @@ var TagsInput = class extends BaseComponent {
 		if (!this.node) return;
 		this.#refreshPlaceholder();
 		this.#refreshState();
-		this.#updateSearchWidth();
+		sizeInputToContent(this.#searchInput);
 	}
 	/**
 	* Refreshes native suggestions when mutation records include option changes.
@@ -768,8 +705,7 @@ var TagsInput = class extends BaseComponent {
 	* Keeps focus styling while the editor, a removal button, or the menu is active.
 	*/
 	#refreshFocus() {
-		if (!$.is(this.node, ":disabled") && (this.#open || containsNode(this.#container, this.node.ownerDocument.activeElement))) $.addClass(this.#toggle, this.constructor.classes.focus);
-		else $.removeClass(this.#toggle, this.constructor.classes.focus);
+		syncMenuFocus(this.node, this.#container, this.#toggle, this.#open, this.constructor.classes.focus);
 	}
 	/**
 	* Updates the placeholder without moving the focused input.
@@ -977,11 +913,7 @@ var TagsInput = class extends BaseComponent {
 	* @param {string|null} value The option value key.
 	*/
 	#restoreFocus(value) {
-		const element = this.#activeItems.find((item) => $.getAttribute(item, "data-ui-value") === value);
-		if (element) {
-			this.#focusItem(element);
-			$._callDomMethod(element, "scrollIntoView", { block: "nearest" });
-		}
+		restoreMenuFocus(this.#activeItems, value, (element) => this.#focusItem(element));
 	}
 	/**
 	* Confirms free text or a suggestion, emitting at most one effective change.
@@ -995,7 +927,7 @@ var TagsInput = class extends BaseComponent {
 		$.setValue(this.#searchInput, "");
 		this.#refreshPlaceholder();
 		if (!this.node) return;
-		this.#updateSearchWidth();
+		sizeInputToContent(this.#searchInput);
 		if (this.options.closeOnSelect) this.hide();
 		else if (this.#open) this.#load();
 		if (this.node && focus) $.focus(this.#searchInput);
@@ -1040,7 +972,7 @@ var TagsInput = class extends BaseComponent {
 			}
 			$.setProperty(option, { selected: true });
 		}
-		for (const option of this.#generatedOptions) if (!containsNode(this.node, option) || !$.getProperty(option, "selected") && !$.getProperty(option, "defaultSelected")) {
+		for (const option of this.#generatedOptions) if (!$.containsNode(this.node, option) || !$.getProperty(option, "selected") && !$.getProperty(option, "defaultSelected")) {
 			$.remove(option);
 			this.#generatedOptions.delete(option);
 		}
@@ -1053,25 +985,6 @@ var TagsInput = class extends BaseComponent {
 		}
 		if (this.#open && !notify) this.#load();
 		if (notify && changed) $.triggerEvent(this.node, "change.ui.tagsinput", { data: { skipUpdate: true } });
-	}
-	/**
-	* Sizes the editor to its text.
-	*/
-	#updateSearchWidth() {
-		if ($.css(this.#searchInput, "field-sizing") === "content") return;
-		const span = $.create("span", {
-			text: $.getValue(this.#searchInput),
-			style: {
-				position: "absolute",
-				visibility: "hidden",
-				font: $.css(this.#searchInput, "font"),
-				letterSpacing: $.css(this.#searchInput, "letterSpacing"),
-				whiteSpace: "pre"
-			}
-		});
-		$.append(this.node.ownerDocument.body, span);
-		$.setStyle(this.#searchInput, "width", `${$.width(span) + 2}px`);
-		$.remove(span);
 	}
 };
 
