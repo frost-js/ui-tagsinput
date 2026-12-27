@@ -45,6 +45,38 @@ test.describe('TagsInput remote results', () => {
         await expect(page.getByRole('status')).toHaveCount(0);
     });
 
+    for (const throws of [false, true]) {
+        test(`keeps the replacement search when a renderer ${throws ? 'throws' : 'returns'}`, async ({ page }) => {
+            await page.evaluate((throws) => {
+                const input = $.findOne('#tags');
+                window.terms = [];
+                UI.TagsInput.init(input, {
+                    minSearch: 0,
+                    debounce: 0,
+                    getResults({ term }) {
+                        window.terms.push(term || '');
+                        return term ? new Promise(() => {}) : { results: ['Old', 'Other'] };
+                    },
+                    renderResult(item) {
+                        const search = document.querySelector('input');
+                        if (!search.value) {
+                            search.value = 'new';
+                            search.dispatchEvent(new Event('input', { bubbles: true }));
+                        }
+                        if (throws) {
+                            throw new Error('Replaced search');
+                        }
+                        return item.text ?? item;
+                    },
+                }).show();
+            }, throws);
+
+            await expect.poll(() => page.evaluate(() => window.terms)).toEqual(['', 'new']);
+            await expect(page.getByRole('option')).toHaveCount(0);
+            await expect(page.getByRole('status')).toHaveText('Loading..');
+        });
+    }
+
     test.describe('responses', () => {
         test('hides suggestions for an empty response', async ({ page }) => {
             await page.evaluate(() => UI.TagsInput.init($.findOne('#tags'), {

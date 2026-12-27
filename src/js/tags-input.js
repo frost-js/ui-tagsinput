@@ -182,16 +182,13 @@ export default class TagsInput extends BaseComponent {
     };
 
     #activeItems = [];
-    #ariaHidden;
     #container = null;
     #data = [];
     #disabledValues = new Set();
     #disposing = false;
     #focusedItem = null;
     #focusHandler = null;
-    #form = null;
     #generatedOptions = new Set();
-    #hidden;
     #loading = false;
     #loadResults = null;
     #maxSelections;
@@ -225,11 +222,6 @@ export default class TagsInput extends BaseComponent {
         super(node, options);
 
         try {
-            this.#tabIndex = $.getAttribute(this.node, 'tabindex');
-            this.#hidden = $.hasClass(this.node, this.constructor.classes.hide);
-            this.#ariaHidden = $.getAttribute(this.node, 'aria-hidden');
-            this.#form = $.getProperty(this.node, 'form');
-
             this.#maxSelections = normalizeLimit(this.options.maxSelections);
             this.#placeholderText = String(this.options.placeholder ?? '');
 
@@ -290,20 +282,6 @@ export default class TagsInput extends BaseComponent {
         this.#observer?.disconnect();
         this.#popper?.dispose();
 
-        if (this.#hidden) {
-            $.addClass(this.node, this.constructor.classes.hide);
-        } else {
-            $.removeClass(this.node, this.constructor.classes.hide);
-        }
-
-        for (const [name, value] of [['tabindex', this.#tabIndex], ['aria-hidden', this.#ariaHidden]]) {
-            if (value === null) {
-                $.removeAttribute(this.node, name);
-            } else {
-                $.setAttribute(this.node, { [name]: value });
-            }
-        }
-
         $.remove(this.#menuNode);
         $.remove(this.#container);
 
@@ -316,7 +294,6 @@ export default class TagsInput extends BaseComponent {
         this.#focusHandler = null;
 
         this.#container = null;
-        this.#form = null;
         this.#menuNode = null;
         this.#observer = null;
         this.#placeholder = null;
@@ -545,15 +522,13 @@ export default class TagsInput extends BaseComponent {
             }
         });
 
-        if (this.#form) {
-            this.listen(this.#form, 'reset.ui.tagsinput', (event) => {
-                this.afterFormReset(event, () => {
-                    $.setValue(this.#searchInput, '');
-                    this.#setValue(this.#readNativeValue());
-                    this.hide();
-                });
+        this.listenFormReset((event) => {
+            this.afterFormReset(event, () => {
+                $.setValue(this.#searchInput, '');
+                this.#setValue(this.#readNativeValue());
+                this.hide();
             });
-        }
+        });
 
         this.listen(this.node.ownerDocument, 'click.ui.tagsinput', (event) => {
             if (!this.node) {
@@ -795,6 +770,7 @@ export default class TagsInput extends BaseComponent {
      * @param {Omit<TagsInputRequest, 'signal'>} request The search request.
      */
     #fetchResults(request) {
+        const items = this.#activeItems;
         this.#request.run(
             (signal) => this.options.getResults.call(this, { ...request, signal }),
             (response, signal) => {
@@ -807,12 +783,9 @@ export default class TagsInput extends BaseComponent {
                     return;
                 }
 
-                if (!request.offset) {
-                    this.#clearResults();
-                }
                 this.#offset = request.offset + response.results.length;
                 this.#showMore = Boolean(response.showMore) && response.results.length > 0;
-                this.#renderResults(normalizeValues(response.results, this.options.trimValue));
+                this.#renderResults(normalizeValues(response.results, this.options.trimValue), signal);
                 if (signal.aborted) {
                     return;
                 }
@@ -822,7 +795,7 @@ export default class TagsInput extends BaseComponent {
                     this.#scrollHandler();
                 }
             },
-        ).catch((error) => this.#renderError(error));
+        ).catch((error) => this.#renderError(error, items));
     }
 
     /**
@@ -852,7 +825,7 @@ export default class TagsInput extends BaseComponent {
         }
 
         const options = this.options;
-        if (this.options.isMatch === menuSearch.isMatch && this.options.sortResults === menuSearch.sortResults) {
+        if (menuSearch.usesDefaults(options)) {
             return menuSearch.search(this.#data, term);
         }
 
@@ -912,7 +885,7 @@ export default class TagsInput extends BaseComponent {
      * @returns {string[]} The selected values.
      */
     #readNativeValue() {
-        return [...$.getProperty(this.node, 'selectedOptions')].map((option) => $.getValue(option));
+        return $.getSelectedValues(this.node);
     }
 
     /**
@@ -1083,8 +1056,7 @@ export default class TagsInput extends BaseComponent {
         $.append(this.#toggle, [this.#placeholder, this.#searchInput]);
         $.append(this.#container, this.#toggle);
         $.after(this.node, this.#container);
-        $.addClass(this.node, classes.hide);
-        $.setAttribute(this.node, { 'tabindex': -1, 'aria-hidden': true });
+        this.#tabIndex = this.hideNativeControl(classes.hide);
     }
 
     /**
@@ -1134,14 +1106,18 @@ export default class TagsInput extends BaseComponent {
     /**
      * Discards partial results and exposes the original renderer exception.
      * @param {*} error The rendering failure.
+     * @param {HTMLElement[]} items The results being rendered when the callback failed.
      */
-    #renderError(error) {
+    #renderError(error, items) {
         if (!this.node) {
             return;
         }
-        this.#showMore = false;
-        this.#clearResults();
-        this.update();
+        // A throwing renderer may already have started a different search.
+        if (items === this.#activeItems) {
+            this.#showMore = false;
+            this.#clearResults();
+            this.update();
+        }
         $.triggerEvent(this.node, 'rendererror.ui.tagsinput', { detail: { error } });
     }
 
@@ -1192,8 +1168,9 @@ export default class TagsInput extends BaseComponent {
     /**
      * Appends unique suggestions and initializes keyboard focus.
      * @param {string[]} results The results.
+     * @param {AbortSignal} [signal] The current remote search.
      */
-    #renderResults(results) {
+    #renderResults(results, signal) {
         const seen = new Set(this.#activeItems.map((element) => $.getAttribute(element, 'data-ui-value')));
 
         for (const value of results) {
@@ -1205,7 +1182,7 @@ export default class TagsInput extends BaseComponent {
 
             const element = this.#renderItem(value);
 
-            if (!this.node) {
+            if (!this.node || signal?.aborted) {
                 return;
             }
 

@@ -218,16 +218,13 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			minContact: false
 		};
 		#activeItems = [];
-		#ariaHidden;
 		#container = null;
 		#data = [];
 		#disabledValues = /* @__PURE__ */ new Set();
 		#disposing = false;
 		#focusedItem = null;
 		#focusHandler = null;
-		#form = null;
 		#generatedOptions = /* @__PURE__ */ new Set();
-		#hidden;
 		#loading = false;
 		#loadResults = null;
 		#maxSelections;
@@ -256,10 +253,6 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			if (!_fr0st_query.default._isElement(node) || !_fr0st_query.default.is(node, "select[multiple]")) throw new TypeError("TagsInput must be created on a multiple select element.");
 			super(node, options);
 			try {
-				this.#tabIndex = _fr0st_query.default.getAttribute(this.node, "tabindex");
-				this.#hidden = _fr0st_query.default.hasClass(this.node, this.constructor.classes.hide);
-				this.#ariaHidden = _fr0st_query.default.getAttribute(this.node, "aria-hidden");
-				this.#form = _fr0st_query.default.getProperty(this.node, "form");
 				this.#maxSelections = normalizeLimit(this.options.maxSelections);
 				this.#placeholderText = String(this.options.placeholder ?? "");
 				const data = this.options.data ?? [..._fr0st_query.default.getProperty(this.node, "options")].map((option) => _fr0st_query.default.getValue(option));
@@ -299,10 +292,6 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			this.#scrollHandler?.cancel();
 			this.#observer?.disconnect();
 			this.#popper?.dispose();
-			if (this.#hidden) _fr0st_query.default.addClass(this.node, this.constructor.classes.hide);
-			else _fr0st_query.default.removeClass(this.node, this.constructor.classes.hide);
-			for (const [name, value] of [["tabindex", this.#tabIndex], ["aria-hidden", this.#ariaHidden]]) if (value === null) _fr0st_query.default.removeAttribute(this.node, name);
-			else _fr0st_query.default.setAttribute(this.node, { [name]: value });
 			_fr0st_query.default.remove(this.#menuNode);
 			_fr0st_query.default.remove(this.#container);
 			this.#activeItems = [];
@@ -312,7 +301,6 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			this.#generatedOptions.clear();
 			this.#focusHandler = null;
 			this.#container = null;
-			this.#form = null;
 			this.#menuNode = null;
 			this.#observer = null;
 			this.#placeholder = null;
@@ -473,7 +461,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			this.listen(this.node, "change.ui.tagsinput", (event) => {
 				if (!event.skipUpdate) this.#setValue(this.#readNativeValue());
 			});
-			if (this.#form) this.listen(this.#form, "reset.ui.tagsinput", (event) => {
+			this.listenFormReset((event) => {
 				this.afterFormReset(event, () => {
 					_fr0st_query.default.setValue(this.#searchInput, "");
 					this.#setValue(this.#readNativeValue());
@@ -606,6 +594,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		* @param {Omit<TagsInputRequest, 'signal'>} request The search request.
 		*/
 		#fetchResults(request) {
+			const items = this.#activeItems;
 			this.#request.run((signal) => this.options.getResults.call(this, {
 				...request,
 				signal
@@ -618,14 +607,13 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 					this.update();
 					return;
 				}
-				if (!request.offset) this.#clearResults();
 				this.#offset = request.offset + response.results.length;
 				this.#showMore = Boolean(response.showMore) && response.results.length > 0;
-				this.#renderResults(normalizeValues(response.results, this.options.trimValue));
+				this.#renderResults(normalizeValues(response.results, this.options.trimValue), signal);
 				if (signal.aborted) return;
 				this.update();
 				if (this.#showMore && _fr0st_query.default.height(this.#menuNode, { boxSize: _fr0st_query.default.SCROLL_BOX }) <= _fr0st_query.default.height(this.#menuNode)) this.#scrollHandler();
-			}).catch((error) => this.#renderError(error));
+			}).catch((error) => this.#renderError(error, items));
 		}
 		/**
 		* Updates the active suggestion and accessible descendant reference.
@@ -647,7 +635,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		#getLocalResults(term) {
 			if (!term) return this.#data;
 			const options = this.options;
-			if (this.options.isMatch === _fr0st_ui.menuSearch.isMatch && this.options.sortResults === _fr0st_ui.menuSearch.sortResults) return _fr0st_ui.menuSearch.search(this.#data, term);
+			if (_fr0st_ui.menuSearch.usesDefaults(options)) return _fr0st_ui.menuSearch.search(this.#data, term);
 			return this.#data.filter((value) => options.isMatch.call(this, value, term)).sort((a, b) => options.sortResults.call(this, a, b, term));
 		}
 		/**
@@ -686,7 +674,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		* @returns {string[]} The selected values.
 		*/
 		#readNativeValue() {
-			return [..._fr0st_query.default.getProperty(this.node, "selectedOptions")].map((option) => _fr0st_query.default.getValue(option));
+			return _fr0st_query.default.getSelectedValues(this.node);
 		}
 		/**
 		* Refreshes the selection, placeholder, control state, and editor width.
@@ -801,11 +789,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			_fr0st_query.default.append(this.#toggle, [this.#placeholder, this.#searchInput]);
 			_fr0st_query.default.append(this.#container, this.#toggle);
 			_fr0st_query.default.after(this.node, this.#container);
-			_fr0st_query.default.addClass(this.node, classes.hide);
-			_fr0st_query.default.setAttribute(this.node, {
-				"tabindex": -1,
-				"aria-hidden": true
-			});
+			this.#tabIndex = this.hideNativeControl(classes.hide);
 		}
 		/**
 		* Renders a keyboard-operable tag removal button.
@@ -846,12 +830,15 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		/**
 		* Discards partial results and exposes the original renderer exception.
 		* @param {*} error The rendering failure.
+		* @param {HTMLElement[]} items The results being rendered when the callback failed.
 		*/
-		#renderError(error) {
+		#renderError(error, items) {
 			if (!this.node) return;
-			this.#showMore = false;
-			this.#clearResults();
-			this.update();
+			if (items === this.#activeItems) {
+				this.#showMore = false;
+				this.#clearResults();
+				this.update();
+			}
 			_fr0st_query.default.triggerEvent(this.node, "rendererror.ui.tagsinput", { detail: { error } });
 		}
 		/**
@@ -894,14 +881,15 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		/**
 		* Appends unique suggestions and initializes keyboard focus.
 		* @param {string[]} results The results.
+		* @param {AbortSignal} [signal] The current remote search.
 		*/
-		#renderResults(results) {
+		#renderResults(results, signal) {
 			const seen = new Set(this.#activeItems.map((element) => _fr0st_query.default.getAttribute(element, "data-ui-value")));
 			for (const value of results) {
 				if (seen.has(value) || this.#disabledValues.has(value)) continue;
 				seen.add(value);
 				const element = this.#renderItem(value);
-				if (!this.node) return;
+				if (!this.node || signal?.aborted) return;
 				this.#activeItems.push(element);
 				_fr0st_query.default.append(this.#menuNode, element);
 			}

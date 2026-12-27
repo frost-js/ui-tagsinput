@@ -187,16 +187,13 @@ var TagsInput = class extends BaseComponent {
 		minContact: false
 	};
 	#activeItems = [];
-	#ariaHidden;
 	#container = null;
 	#data = [];
 	#disabledValues = /* @__PURE__ */ new Set();
 	#disposing = false;
 	#focusedItem = null;
 	#focusHandler = null;
-	#form = null;
 	#generatedOptions = /* @__PURE__ */ new Set();
-	#hidden;
 	#loading = false;
 	#loadResults = null;
 	#maxSelections;
@@ -225,10 +222,6 @@ var TagsInput = class extends BaseComponent {
 		if (!$._isElement(node) || !$.is(node, "select[multiple]")) throw new TypeError("TagsInput must be created on a multiple select element.");
 		super(node, options);
 		try {
-			this.#tabIndex = $.getAttribute(this.node, "tabindex");
-			this.#hidden = $.hasClass(this.node, this.constructor.classes.hide);
-			this.#ariaHidden = $.getAttribute(this.node, "aria-hidden");
-			this.#form = $.getProperty(this.node, "form");
 			this.#maxSelections = normalizeLimit(this.options.maxSelections);
 			this.#placeholderText = String(this.options.placeholder ?? "");
 			const data = this.options.data ?? [...$.getProperty(this.node, "options")].map((option) => $.getValue(option));
@@ -268,10 +261,6 @@ var TagsInput = class extends BaseComponent {
 		this.#scrollHandler?.cancel();
 		this.#observer?.disconnect();
 		this.#popper?.dispose();
-		if (this.#hidden) $.addClass(this.node, this.constructor.classes.hide);
-		else $.removeClass(this.node, this.constructor.classes.hide);
-		for (const [name, value] of [["tabindex", this.#tabIndex], ["aria-hidden", this.#ariaHidden]]) if (value === null) $.removeAttribute(this.node, name);
-		else $.setAttribute(this.node, { [name]: value });
 		$.remove(this.#menuNode);
 		$.remove(this.#container);
 		this.#activeItems = [];
@@ -281,7 +270,6 @@ var TagsInput = class extends BaseComponent {
 		this.#generatedOptions.clear();
 		this.#focusHandler = null;
 		this.#container = null;
-		this.#form = null;
 		this.#menuNode = null;
 		this.#observer = null;
 		this.#placeholder = null;
@@ -442,7 +430,7 @@ var TagsInput = class extends BaseComponent {
 		this.listen(this.node, "change.ui.tagsinput", (event) => {
 			if (!event.skipUpdate) this.#setValue(this.#readNativeValue());
 		});
-		if (this.#form) this.listen(this.#form, "reset.ui.tagsinput", (event) => {
+		this.listenFormReset((event) => {
 			this.afterFormReset(event, () => {
 				$.setValue(this.#searchInput, "");
 				this.#setValue(this.#readNativeValue());
@@ -575,6 +563,7 @@ var TagsInput = class extends BaseComponent {
 	* @param {Omit<TagsInputRequest, 'signal'>} request The search request.
 	*/
 	#fetchResults(request) {
+		const items = this.#activeItems;
 		this.#request.run((signal) => this.options.getResults.call(this, {
 			...request,
 			signal
@@ -587,14 +576,13 @@ var TagsInput = class extends BaseComponent {
 				this.update();
 				return;
 			}
-			if (!request.offset) this.#clearResults();
 			this.#offset = request.offset + response.results.length;
 			this.#showMore = Boolean(response.showMore) && response.results.length > 0;
-			this.#renderResults(normalizeValues(response.results, this.options.trimValue));
+			this.#renderResults(normalizeValues(response.results, this.options.trimValue), signal);
 			if (signal.aborted) return;
 			this.update();
 			if (this.#showMore && $.height(this.#menuNode, { boxSize: $.SCROLL_BOX }) <= $.height(this.#menuNode)) this.#scrollHandler();
-		}).catch((error) => this.#renderError(error));
+		}).catch((error) => this.#renderError(error, items));
 	}
 	/**
 	* Updates the active suggestion and accessible descendant reference.
@@ -616,7 +604,7 @@ var TagsInput = class extends BaseComponent {
 	#getLocalResults(term) {
 		if (!term) return this.#data;
 		const options = this.options;
-		if (this.options.isMatch === menuSearch.isMatch && this.options.sortResults === menuSearch.sortResults) return menuSearch.search(this.#data, term);
+		if (menuSearch.usesDefaults(options)) return menuSearch.search(this.#data, term);
 		return this.#data.filter((value) => options.isMatch.call(this, value, term)).sort((a, b) => options.sortResults.call(this, a, b, term));
 	}
 	/**
@@ -655,7 +643,7 @@ var TagsInput = class extends BaseComponent {
 	* @returns {string[]} The selected values.
 	*/
 	#readNativeValue() {
-		return [...$.getProperty(this.node, "selectedOptions")].map((option) => $.getValue(option));
+		return $.getSelectedValues(this.node);
 	}
 	/**
 	* Refreshes the selection, placeholder, control state, and editor width.
@@ -770,11 +758,7 @@ var TagsInput = class extends BaseComponent {
 		$.append(this.#toggle, [this.#placeholder, this.#searchInput]);
 		$.append(this.#container, this.#toggle);
 		$.after(this.node, this.#container);
-		$.addClass(this.node, classes.hide);
-		$.setAttribute(this.node, {
-			"tabindex": -1,
-			"aria-hidden": true
-		});
+		this.#tabIndex = this.hideNativeControl(classes.hide);
 	}
 	/**
 	* Renders a keyboard-operable tag removal button.
@@ -815,12 +799,15 @@ var TagsInput = class extends BaseComponent {
 	/**
 	* Discards partial results and exposes the original renderer exception.
 	* @param {*} error The rendering failure.
+	* @param {HTMLElement[]} items The results being rendered when the callback failed.
 	*/
-	#renderError(error) {
+	#renderError(error, items) {
 		if (!this.node) return;
-		this.#showMore = false;
-		this.#clearResults();
-		this.update();
+		if (items === this.#activeItems) {
+			this.#showMore = false;
+			this.#clearResults();
+			this.update();
+		}
 		$.triggerEvent(this.node, "rendererror.ui.tagsinput", { detail: { error } });
 	}
 	/**
@@ -863,14 +850,15 @@ var TagsInput = class extends BaseComponent {
 	/**
 	* Appends unique suggestions and initializes keyboard focus.
 	* @param {string[]} results The results.
+	* @param {AbortSignal} [signal] The current remote search.
 	*/
-	#renderResults(results) {
+	#renderResults(results, signal) {
 		const seen = new Set(this.#activeItems.map((element) => $.getAttribute(element, "data-ui-value")));
 		for (const value of results) {
 			if (seen.has(value) || this.#disabledValues.has(value)) continue;
 			seen.add(value);
 			const element = this.#renderItem(value);
-			if (!this.node) return;
+			if (!this.node || signal?.aborted) return;
 			this.#activeItems.push(element);
 			$.append(this.#menuNode, element);
 		}
