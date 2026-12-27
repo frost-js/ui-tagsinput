@@ -145,7 +145,9 @@ test.describe('TagsInput styles', () => {
                 await page.evaluate((appended) => {
                     $.setStyle('#host', 'width', '100px');
                     UI.TagsInput.init($.findOne('#tags'), {
-                        fullWidth: true, appendTo: appended ? document.body : null, minSearch: 0,
+                        fullWidth: true,
+                        appendTo: appended ? document.body : null,
+                        minSearch: 0,
                     }).show();
                 }, appended);
                 const menu = page.getByRole('listbox');
@@ -162,7 +164,9 @@ test.describe('TagsInput styles', () => {
 
         test('wraps long results and constrains the scrollable menu', async ({ page }) => {
             await page.evaluate(() => UI.TagsInput.init($.findOne('#tags'), {
-                fullWidth: true, maxHeight: '70px', minSearch: 0,
+                fullWidth: true,
+                maxHeight: '70px',
+                minSearch: 0,
                 data: Array.from({ length: 10 }, (_, index) => `${index}: ${'x'.repeat(200)}`),
             }).show());
             await expect(page.getByRole('listbox')).toHaveCSS('width', '260px');
@@ -321,7 +325,9 @@ test.describe('TagsInput styles', () => {
                 await page.evaluate((direction) => {
                     $.setProperty($.findOne('#tags'), 'dir', direction);
                     UI.TagsInput.init($.findOne('#tags'), {
-                        minSearch: 0, fullWidth: true, appendTo: document.body,
+                        minSearch: 0,
+                        fullWidth: true,
+                        appendTo: document.body,
                     }).show();
                 }, direction);
                 await expect(page.locator('body > .tagsinput-menu')).toBeVisible();

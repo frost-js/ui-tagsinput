@@ -466,7 +466,9 @@ test.describe('TagsInput', () => {
     test.describe('#update', () => {
         test('repositions an appended menu when the control moves', async ({ page }) => {
             await page.evaluate(() => UI.TagsInput.init($.findOne('#tags'), {
-                appendTo: document.body, fullWidth: true, minSearch: 0,
+                appendTo: document.body,
+                fullWidth: true,
+                minSearch: 0,
             }).show());
             await expect(page.locator('body > .tagsinput-menu')).toBeVisible();
             const before = await page.getByRole('listbox').boundingBox();
@@ -666,7 +668,8 @@ test.describe('TagsInput', () => {
     test.describe('data option', () => {
         test('normalizes immutable primitive data without changing caller values', async ({ page }) => {
             await page.evaluate(() => UI.TagsInput.init($.findOne('#tags'), {
-                minSearch: 0, data: Object.freeze([0, 'New', 'New', null, undefined]),
+                minSearch: 0,
+                data: Object.freeze([0, 'New', 'New', null, undefined]),
             }).show());
             await expect(page.getByRole('option')).toHaveText(['0', 'New']);
             await page.getByRole('option', { name: 'New', exact: true }).click();
@@ -724,7 +727,8 @@ test.describe('TagsInput', () => {
         for (const closeOnSelect of [true, false]) {
             test(`updates visibility and selection after choosing a result (${closeOnSelect})`, async ({ page }) => {
                 await page.evaluate((closeOnSelect) => UI.TagsInput.init($.findOne('#tags'), {
-                    minSearch: 0, closeOnSelect,
+                    minSearch: 0,
+                    closeOnSelect,
                 }).show(), closeOnSelect);
                 await page.getByRole('option', { name: 'Banana', exact: true }).click();
                 await expect(page.locator('#tags')).toHaveValues(['Apple', 'Banana']);
@@ -741,7 +745,9 @@ test.describe('TagsInput', () => {
         for (const removal of ['clear button', 'Backspace']) {
             test(`announces the limit and permits another choice after removal with ${removal}`, async ({ page }) => {
                 await page.evaluate(() => UI.TagsInput.init($.findOne('#tags'), {
-                    maxSelections: 1, closeOnSelect: false, minSearch: 0,
+                    maxSelections: 1,
+                    closeOnSelect: false,
+                    minSearch: 0,
                 }).show());
                 await expect(page.getByRole('status')).toHaveText('Selection limit reached.');
 
@@ -835,7 +841,9 @@ test.describe('TagsInput', () => {
                 for (const enabled of [true, false]) {
                     test(`applies the blur policy (${enabled})`, async ({ page }) => {
                         await page.evaluate(({ option, enabled }) => UI.TagsInput.init($.findOne('#tags'), {
-                            confirmOnBlur: false, clearOnBlur: false, [option]: enabled,
+                            confirmOnBlur: false,
+                            clearOnBlur: false,
+                            [option]: enabled,
                         }), { option, enabled });
                         await page.getByRole('combobox').fill('New');
                         await page.locator('#outside').click();

@@ -80,7 +80,9 @@ test.describe('TagsInput remote results', () => {
     test.describe('responses', () => {
         test('hides suggestions for an empty response', async ({ page }) => {
             await page.evaluate(() => UI.TagsInput.init($.findOne('#tags'), {
-                debounce: 0, minSearch: 0, getResults: () => ({ results: [] }),
+                debounce: 0,
+                minSearch: 0,
+                getResults: () => ({ results: [] }),
             }).show());
             await expect(page.getByRole('option')).toHaveCount(0);
             await expect(page.getByRole('listbox')).toBeHidden();
@@ -88,7 +90,9 @@ test.describe('TagsInput remote results', () => {
 
         test('normalizes and deduplicates primitive results', async ({ page }) => {
             await page.evaluate(() => UI.TagsInput.init($.findOne('#tags'), {
-                debounce: 0, minSearch: 0, getResults: () => ({ results: [0, 'Banana', 'Banana', null, undefined] }),
+                debounce: 0,
+                minSearch: 0,
+                getResults: () => ({ results: [0, 'Banana', 'Banana', null, undefined] }),
             }).show());
             await expect(page.getByRole('option')).toHaveText(['0', 'Banana']);
             await page.getByRole('option', { name: '0', exact: true }).click();
@@ -97,7 +101,9 @@ test.describe('TagsInput remote results', () => {
 
         test('shows loading until the request resolves and omits an empty term', async ({ page }) => {
             await page.evaluate(() => UI.TagsInput.init($.findOne('#tags'), {
-                debounce: 0, minSearch: 0, getResults: window.getResults,
+                debounce: 0,
+                minSearch: 0,
+                getResults: window.getResults,
             }).show());
             await expect(page.getByRole('status')).toHaveText('Loading..');
             await expect.poll(() => page.evaluate(() => window.requests.length)).toBe(1);
@@ -243,7 +249,9 @@ test.describe('TagsInput remote results', () => {
             await page.evaluate(() => {
                 $.append('#tags', '<option disabled>Banana</option>');
                 UI.TagsInput.init($.findOne('#tags'), {
-                    debounce: 0, minSearch: 0, getResults: window.getResults,
+                    debounce: 0,
+                    minSearch: 0,
+                    getResults: window.getResults,
                 }).show();
             });
             await expect.poll(() => page.evaluate(() => window.requests.length)).toBe(1);
@@ -253,7 +261,8 @@ test.describe('TagsInput remote results', () => {
 
         test('cancels the previous search and ignores stale responses', async ({ page }) => {
             await page.evaluate(() => UI.TagsInput.init($.findOne('#tags'), {
-                getResults: window.getResults, debounce: 0,
+                getResults: window.getResults,
+                debounce: 0,
             }));
             await page.getByRole('combobox').fill('old');
             await expect.poll(() => page.evaluate(() => window.requests.length)).toBe(1);
@@ -273,7 +282,8 @@ test.describe('TagsInput remote results', () => {
 
         test('ignores stale rejection while the latest search remains loading', async ({ page }) => {
             await page.evaluate(() => UI.TagsInput.init($.findOne('#tags'), {
-                getResults: window.getResults, debounce: 0,
+                getResults: window.getResults,
+                debounce: 0,
             }));
             await page.getByRole('combobox').fill('old');
             await expect.poll(() => page.evaluate(() => window.requests.length)).toBe(1);
@@ -288,7 +298,9 @@ test.describe('TagsInput remote results', () => {
         for (const method of ['hide', 'dispose', 'disable']) {
             test(`cancels pending work on ${method} and ignores its result`, async ({ page }) => {
                 await page.evaluate(() => UI.TagsInput.init($.findOne('#tags'), {
-                    getResults: window.getResults, debounce: 0, minSearch: 0,
+                    getResults: window.getResults,
+                    debounce: 0,
+                    minSearch: 0,
                 }).show());
                 await expect.poll(() => page.evaluate(() => window.requests.length)).toBe(1);
                 await page.evaluate((method) => {
@@ -303,7 +315,8 @@ test.describe('TagsInput remote results', () => {
 
         test('preserves thenable cancellation and tolerates a throwing cancel callback', async ({ page }) => {
             await page.evaluate(() => UI.TagsInput.init($.findOne('#tags'), {
-                debounce: 0, minSearch: 0,
+                debounce: 0,
+                minSearch: 0,
                 getResults: () => ({
                     then(resolve) {
                         window.requests.push({ resolve, cancelled: false });
@@ -329,7 +342,10 @@ test.describe('TagsInput remote results', () => {
 
         test('uses raw offsets while deduplicating results across pages', async ({ page }) => {
             await page.evaluate(() => UI.TagsInput.init($.findOne('#tags'), {
-                getResults: window.getResults, debounce: 0, minSearch: 0, maxHeight: '40px',
+                getResults: window.getResults,
+                debounce: 0,
+                minSearch: 0,
+                maxHeight: '40px',
             }).show());
             await page.clock.runFor(1);
             await page.evaluate(() => window.requests[0].resolve({ results: ['Apple', 'Apple', 'Banana'], showMore: true }));
@@ -353,7 +369,9 @@ test.describe('TagsInput remote results', () => {
         test.describe('automatic pagination', () => {
             test('fills a short menu and stops when an empty page claims more results', async ({ page }) => {
                 await page.evaluate(() => UI.TagsInput.init($.findOne('#tags'), {
-                    getResults: window.getResults, debounce: 0, minSearch: 0,
+                    getResults: window.getResults,
+                    debounce: 0,
+                    minSearch: 0,
                 }).show());
                 await page.clock.runFor(1);
                 await page.evaluate(() => window.requests[0].resolve({ results: ['Banana'], showMore: true }));
@@ -373,7 +391,8 @@ test.describe('TagsInput remote results', () => {
 
         test('coalesces rapid typing into one request for the latest term', async ({ page }) => {
             await page.evaluate(() => UI.TagsInput.init($.findOne('#tags'), {
-                getResults: window.getResults, debounce: 250,
+                getResults: window.getResults,
+                debounce: 250,
             }));
             await page.getByRole('combobox').fill('B');
             await page.getByRole('combobox').fill('Ba');
@@ -388,7 +407,8 @@ test.describe('TagsInput remote results', () => {
         for (const action of ['clear', 'hide', 'dispose']) {
             test(`cancels a queued search on ${action}`, async ({ page }) => {
                 await page.evaluate(() => UI.TagsInput.init($.findOne('#tags'), {
-                    getResults: window.getResults, debounce: 250,
+                    getResults: window.getResults,
+                    debounce: 250,
                 }));
                 await page.getByRole('combobox').fill('Banana');
                 if (action === 'clear') {
