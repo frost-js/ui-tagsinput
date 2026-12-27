@@ -1,7 +1,7 @@
 /** @import { Placement, Position } from '@fr0st/ui/src/js/popper/popper.js'; */
 
 import $ from '@fr0st/query';
-import { BaseComponent, createMenuPopper, generateId, ProviderRequest, restoreMenuFocus, sizeInputToContent, supportsStartingStyle, syncMenuFocus, waitForTransition } from '@fr0st/ui';
+import { BaseComponent, createMenuPopper, generateId, menuSearch, ProviderRequest, restoreMenuFocus, sizeInputToContent, supportsStartingStyle, syncMenuFocus, waitForTransition } from '@fr0st/ui';
 import { normalizeLimit, normalizeValues } from './helpers.js';
 
 const window = $.getWindow();
@@ -158,17 +158,8 @@ export default class TagsInput extends BaseComponent {
         renderResult: (value) => value,
         renderSelection: (value) => value,
         sanitize: (input) => $.sanitize(input),
-        isMatch(value, term) {
-            return $._normalizeText(value).includes($._normalizeText(term));
-        },
-        sortResults(a, b, term) {
-            const aNormalized = $._normalizeText(a);
-            const bNormalized = $._normalizeText(b);
-            const termNormalized = $._normalizeText(term);
-            const diff = aNormalized.indexOf(termNormalized) - bNormalized.indexOf(termNormalized);
-
-            return diff || aNormalized.localeCompare(bNormalized);
-        },
+        isMatch: menuSearch.isMatch,
+        sortResults: menuSearch.sortResults,
         validTag: (value) => Boolean(value),
         trimValue: false,
         maxSelections: 0,
@@ -212,7 +203,6 @@ export default class TagsInput extends BaseComponent {
     #placeholderText;
     #popper = null;
     #request = new ProviderRequest();
-    #resetTimers = new Set();
     #scrollHandler = null;
     #searchInput = null;
     #showMore = false;
@@ -249,7 +239,7 @@ export default class TagsInput extends BaseComponent {
             this.#data = normalizeValues(data, this.options.trimValue);
 
             this.#loadResults = $._debounce(
-                (request, id) => this.#fetchResults(request, id),
+                (request) => this.#fetchResults(request),
                 this.options.debounce,
             );
 
@@ -295,10 +285,6 @@ export default class TagsInput extends BaseComponent {
         this.#transitionId++;
         this.#cancelSearch();
 
-        for (const timer of this.#resetTimers) {
-            window.clearTimeout(timer);
-        }
-        this.#resetTimers.clear();
         this.#scrollHandler?.cancel();
 
         this.#observer?.disconnect();
@@ -561,16 +547,11 @@ export default class TagsInput extends BaseComponent {
 
         if (this.#form) {
             this.listen(this.#form, 'reset.ui.tagsinput', (event) => {
-                const timer = window.setTimeout(() => {
-                    this.#resetTimers.delete(timer);
-
-                    if (this.node && !event.defaultPrevented) {
-                        $.setValue(this.#searchInput, '');
-                        this.#setValue(this.#readNativeValue());
-                        this.hide();
-                    }
-                }, 0);
-                this.#resetTimers.add(timer);
+                this.afterFormReset(event, () => {
+                    $.setValue(this.#searchInput, '');
+                    this.#setValue(this.#readNativeValue());
+                    this.hide();
+                });
             });
         }
 
@@ -811,55 +792,37 @@ export default class TagsInput extends BaseComponent {
     }
 
     /**
-     * Loads a remote result page, catching synchronous and asynchronous errors.
-     * @param {Omit<TagsInputRequest, 'signal'>} request The request parameters.
-     * @param {number} id The request generation.
-     * @returns {Promise<void>} Resolves when the request settles.
+     * @param {Omit<TagsInputRequest, 'signal'>} request The search request.
      */
-    async #fetchResults(request, id) {
-        if (!this.node || id !== this.#request.generation) {
-            return;
-        }
-
-        try {
-            const response = await this.#request.start((signal) =>
-                this.options.getResults.call(this, { ...request, signal }),
-            );
-
-            if (!this.node || id !== this.#request.generation) {
-                return;
-            }
-
-            if (!Array.isArray(response?.results)) {
-                throw new TypeError('TagsInput results must be an array');
-            }
-
-            if (!request.offset) {
-                this.#clearResults();
-            } else {
-                $.remove($.children(this.#menuNode, '[role="status"]'));
-            }
-
-            this.#offset = request.offset + response.results.length;
-            this.#showMore = Boolean(response.showMore) && response.results.length > 0;
-            this.#renderResults(normalizeValues(response.results, this.options.trimValue));
-        } catch {
-            if (this.node && id === this.#request.generation) {
-                this.#showMore = false;
-                $.remove($.children(this.#menuNode, '[role="status"]'));
-                this.#renderInfo(this.options.lang.error);
-            }
-        } finally {
-            if (this.node && id === this.#request.generation) {
-                this.#request.finish(id);
+    #fetchResults(request) {
+        this.#request.run(
+            (signal) => this.options.getResults.call(this, { ...request, signal }),
+            (response, signal) => {
                 this.#loading = false;
-                this.update();
+                $.remove($.children(this.#menuNode, '[role="status"]'));
+                if (!Array.isArray(response?.results)) {
+                    this.#showMore = false;
+                    this.#renderInfo(this.options.lang.error);
+                    this.update();
+                    return;
+                }
 
+                if (!request.offset) {
+                    this.#clearResults();
+                }
+                this.#offset = request.offset + response.results.length;
+                this.#showMore = Boolean(response.showMore) && response.results.length > 0;
+                this.#renderResults(normalizeValues(response.results, this.options.trimValue));
+                if (signal.aborted) {
+                    return;
+                }
+
+                this.update();
                 if (this.#showMore && $.height(this.#menuNode, { boxSize: $.SCROLL_BOX }) <= $.height(this.#menuNode)) {
                     this.#scrollHandler();
                 }
-            }
-        }
+            },
+        ).catch((error) => this.#renderError(error));
     }
 
     /**
@@ -889,6 +852,10 @@ export default class TagsInput extends BaseComponent {
         }
 
         const options = this.options;
+        if (this.options.isMatch === menuSearch.isMatch && this.options.sortResults === menuSearch.sortResults) {
+            return menuSearch.search(this.#data, term);
+        }
+
         const results = this.#data.filter((value) =>
             options.isMatch.call(this, value, term),
         );
@@ -932,7 +899,7 @@ export default class TagsInput extends BaseComponent {
         } else if (typeof this.options.getResults === 'function') {
             this.#loading = true;
             this.#renderInfo(this.options.lang.loading);
-            this.#loadResults(term ? { offset, term } : { offset }, this.#request.generation);
+            this.#loadResults(term ? { offset, term } : { offset });
         } else {
             this.#renderResults(this.#getLocalResults(term));
         }
@@ -1162,6 +1129,20 @@ export default class TagsInput extends BaseComponent {
         } else if ($._isElement(content) && content !== element) {
             $.append(element, content);
         }
+    }
+
+    /**
+     * Discards partial results and exposes the original renderer exception.
+     * @param {*} error The rendering failure.
+     */
+    #renderError(error) {
+        if (!this.node) {
+            return;
+        }
+        this.#showMore = false;
+        this.#clearResults();
+        this.update();
+        $.triggerEvent(this.node, 'rendererror.ui.tagsinput', { detail: { error } });
     }
 
     /**

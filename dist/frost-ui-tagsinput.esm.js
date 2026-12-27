@@ -1,4 +1,4 @@
-import { BaseComponent, ProviderRequest, createMenuPopper, generateId, initComponent, restoreMenuFocus, sizeInputToContent, supportsStartingStyle, syncMenuFocus, waitForTransition } from "@fr0st/ui";
+import { BaseComponent, ProviderRequest, createMenuPopper, generateId, initComponent, menuSearch, restoreMenuFocus, sizeInputToContent, supportsStartingStyle, syncMenuFocus, waitForTransition } from "@fr0st/ui";
 import $ from "@fr0st/query";
 
 // src/js/helpers.js
@@ -164,15 +164,8 @@ var TagsInput = class extends BaseComponent {
 		renderResult: (value) => value,
 		renderSelection: (value) => value,
 		sanitize: (input) => $.sanitize(input),
-		isMatch(value, term) {
-			return $._normalizeText(value).includes($._normalizeText(term));
-		},
-		sortResults(a, b, term) {
-			const aNormalized = $._normalizeText(a);
-			const bNormalized = $._normalizeText(b);
-			const termNormalized = $._normalizeText(term);
-			return aNormalized.indexOf(termNormalized) - bNormalized.indexOf(termNormalized) || aNormalized.localeCompare(bNormalized);
-		},
+		isMatch: menuSearch.isMatch,
+		sortResults: menuSearch.sortResults,
 		validTag: (value) => Boolean(value),
 		trimValue: false,
 		maxSelections: 0,
@@ -215,7 +208,6 @@ var TagsInput = class extends BaseComponent {
 	#placeholderText;
 	#popper = null;
 	#request = new ProviderRequest();
-	#resetTimers = /* @__PURE__ */ new Set();
 	#scrollHandler = null;
 	#searchInput = null;
 	#showMore = false;
@@ -241,7 +233,7 @@ var TagsInput = class extends BaseComponent {
 			this.#placeholderText = String(this.options.placeholder ?? "");
 			const data = this.options.data ?? [...$.getProperty(this.node, "options")].map((option) => $.getValue(option));
 			this.#data = normalizeValues(data, this.options.trimValue);
-			this.#loadResults = $._debounce((request, id) => this.#fetchResults(request, id), this.options.debounce);
+			this.#loadResults = $._debounce((request) => this.#fetchResults(request), this.options.debounce);
 			const focused = $.is(this.node, ":focus");
 			this.#render();
 			this.#events();
@@ -273,8 +265,6 @@ var TagsInput = class extends BaseComponent {
 		this.#disposing = true;
 		this.#transitionId++;
 		this.#cancelSearch();
-		for (const timer of this.#resetTimers) window.clearTimeout(timer);
-		this.#resetTimers.clear();
 		this.#scrollHandler?.cancel();
 		this.#observer?.disconnect();
 		this.#popper?.dispose();
@@ -453,15 +443,11 @@ var TagsInput = class extends BaseComponent {
 			if (!event.skipUpdate) this.#setValue(this.#readNativeValue());
 		});
 		if (this.#form) this.listen(this.#form, "reset.ui.tagsinput", (event) => {
-			const timer = window.setTimeout(() => {
-				this.#resetTimers.delete(timer);
-				if (this.node && !event.defaultPrevented) {
-					$.setValue(this.#searchInput, "");
-					this.#setValue(this.#readNativeValue());
-					this.hide();
-				}
-			}, 0);
-			this.#resetTimers.add(timer);
+			this.afterFormReset(event, () => {
+				$.setValue(this.#searchInput, "");
+				this.#setValue(this.#readNativeValue());
+				this.hide();
+			});
 		});
 		this.listen(this.node.ownerDocument, "click.ui.tagsinput", (event) => {
 			if (!this.node) return;
@@ -586,39 +572,29 @@ var TagsInput = class extends BaseComponent {
 		});
 	}
 	/**
-	* Loads a remote result page, catching synchronous and asynchronous errors.
-	* @param {Omit<TagsInputRequest, 'signal'>} request The request parameters.
-	* @param {number} id The request generation.
-	* @returns {Promise<void>} Resolves when the request settles.
+	* @param {Omit<TagsInputRequest, 'signal'>} request The search request.
 	*/
-	async #fetchResults(request, id) {
-		if (!this.node || id !== this.#request.generation) return;
-		try {
-			const response = await this.#request.start((signal) => this.options.getResults.call(this, {
-				...request,
-				signal
-			}));
-			if (!this.node || id !== this.#request.generation) return;
-			if (!Array.isArray(response?.results)) throw new TypeError("TagsInput results must be an array");
+	#fetchResults(request) {
+		this.#request.run((signal) => this.options.getResults.call(this, {
+			...request,
+			signal
+		}), (response, signal) => {
+			this.#loading = false;
+			$.remove($.children(this.#menuNode, "[role=\"status\"]"));
+			if (!Array.isArray(response?.results)) {
+				this.#showMore = false;
+				this.#renderInfo(this.options.lang.error);
+				this.update();
+				return;
+			}
 			if (!request.offset) this.#clearResults();
-			else $.remove($.children(this.#menuNode, "[role=\"status\"]"));
 			this.#offset = request.offset + response.results.length;
 			this.#showMore = Boolean(response.showMore) && response.results.length > 0;
 			this.#renderResults(normalizeValues(response.results, this.options.trimValue));
-		} catch {
-			if (this.node && id === this.#request.generation) {
-				this.#showMore = false;
-				$.remove($.children(this.#menuNode, "[role=\"status\"]"));
-				this.#renderInfo(this.options.lang.error);
-			}
-		} finally {
-			if (this.node && id === this.#request.generation) {
-				this.#request.finish(id);
-				this.#loading = false;
-				this.update();
-				if (this.#showMore && $.height(this.#menuNode, { boxSize: $.SCROLL_BOX }) <= $.height(this.#menuNode)) this.#scrollHandler();
-			}
-		}
+			if (signal.aborted) return;
+			this.update();
+			if (this.#showMore && $.height(this.#menuNode, { boxSize: $.SCROLL_BOX }) <= $.height(this.#menuNode)) this.#scrollHandler();
+		}).catch((error) => this.#renderError(error));
 	}
 	/**
 	* Updates the active suggestion and accessible descendant reference.
@@ -640,6 +616,7 @@ var TagsInput = class extends BaseComponent {
 	#getLocalResults(term) {
 		if (!term) return this.#data;
 		const options = this.options;
+		if (this.options.isMatch === menuSearch.isMatch && this.options.sortResults === menuSearch.sortResults) return menuSearch.search(this.#data, term);
 		return this.#data.filter((value) => options.isMatch.call(this, value, term)).sort((a, b) => options.sortResults.call(this, a, b, term));
 	}
 	/**
@@ -669,7 +646,7 @@ var TagsInput = class extends BaseComponent {
 			this.#loadResults(term ? {
 				offset,
 				term
-			} : { offset }, this.#request.generation);
+			} : { offset });
 		} else this.#renderResults(this.#getLocalResults(term));
 		this.update();
 	}
@@ -834,6 +811,17 @@ var TagsInput = class extends BaseComponent {
 		if (!this.node) return;
 		if (typeof content === "string") $.setHtml(element, this.options.sanitize.call(this, content));
 		else if ($._isElement(content) && content !== element) $.append(element, content);
+	}
+	/**
+	* Discards partial results and exposes the original renderer exception.
+	* @param {*} error The rendering failure.
+	*/
+	#renderError(error) {
+		if (!this.node) return;
+		this.#showMore = false;
+		this.#clearResults();
+		this.update();
+		$.triggerEvent(this.node, "rendererror.ui.tagsinput", { detail: { error } });
 	}
 	/**
 	* Appends a sanitized status message.

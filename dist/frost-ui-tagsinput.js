@@ -195,15 +195,8 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			renderResult: (value) => value,
 			renderSelection: (value) => value,
 			sanitize: (input) => _fr0st_query.default.sanitize(input),
-			isMatch(value, term) {
-				return _fr0st_query.default._normalizeText(value).includes(_fr0st_query.default._normalizeText(term));
-			},
-			sortResults(a, b, term) {
-				const aNormalized = _fr0st_query.default._normalizeText(a);
-				const bNormalized = _fr0st_query.default._normalizeText(b);
-				const termNormalized = _fr0st_query.default._normalizeText(term);
-				return aNormalized.indexOf(termNormalized) - bNormalized.indexOf(termNormalized) || aNormalized.localeCompare(bNormalized);
-			},
+			isMatch: _fr0st_ui.menuSearch.isMatch,
+			sortResults: _fr0st_ui.menuSearch.sortResults,
 			validTag: (value) => Boolean(value),
 			trimValue: false,
 			maxSelections: 0,
@@ -246,7 +239,6 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		#placeholderText;
 		#popper = null;
 		#request = new _fr0st_ui.ProviderRequest();
-		#resetTimers = /* @__PURE__ */ new Set();
 		#scrollHandler = null;
 		#searchInput = null;
 		#showMore = false;
@@ -272,7 +264,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 				this.#placeholderText = String(this.options.placeholder ?? "");
 				const data = this.options.data ?? [..._fr0st_query.default.getProperty(this.node, "options")].map((option) => _fr0st_query.default.getValue(option));
 				this.#data = normalizeValues(data, this.options.trimValue);
-				this.#loadResults = _fr0st_query.default._debounce((request, id) => this.#fetchResults(request, id), this.options.debounce);
+				this.#loadResults = _fr0st_query.default._debounce((request) => this.#fetchResults(request), this.options.debounce);
 				const focused = _fr0st_query.default.is(this.node, ":focus");
 				this.#render();
 				this.#events();
@@ -304,8 +296,6 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			this.#disposing = true;
 			this.#transitionId++;
 			this.#cancelSearch();
-			for (const timer of this.#resetTimers) window.clearTimeout(timer);
-			this.#resetTimers.clear();
 			this.#scrollHandler?.cancel();
 			this.#observer?.disconnect();
 			this.#popper?.dispose();
@@ -484,15 +474,11 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 				if (!event.skipUpdate) this.#setValue(this.#readNativeValue());
 			});
 			if (this.#form) this.listen(this.#form, "reset.ui.tagsinput", (event) => {
-				const timer = window.setTimeout(() => {
-					this.#resetTimers.delete(timer);
-					if (this.node && !event.defaultPrevented) {
-						_fr0st_query.default.setValue(this.#searchInput, "");
-						this.#setValue(this.#readNativeValue());
-						this.hide();
-					}
-				}, 0);
-				this.#resetTimers.add(timer);
+				this.afterFormReset(event, () => {
+					_fr0st_query.default.setValue(this.#searchInput, "");
+					this.#setValue(this.#readNativeValue());
+					this.hide();
+				});
 			});
 			this.listen(this.node.ownerDocument, "click.ui.tagsinput", (event) => {
 				if (!this.node) return;
@@ -617,39 +603,29 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			});
 		}
 		/**
-		* Loads a remote result page, catching synchronous and asynchronous errors.
-		* @param {Omit<TagsInputRequest, 'signal'>} request The request parameters.
-		* @param {number} id The request generation.
-		* @returns {Promise<void>} Resolves when the request settles.
+		* @param {Omit<TagsInputRequest, 'signal'>} request The search request.
 		*/
-		async #fetchResults(request, id) {
-			if (!this.node || id !== this.#request.generation) return;
-			try {
-				const response = await this.#request.start((signal) => this.options.getResults.call(this, {
-					...request,
-					signal
-				}));
-				if (!this.node || id !== this.#request.generation) return;
-				if (!Array.isArray(response?.results)) throw new TypeError("TagsInput results must be an array");
+		#fetchResults(request) {
+			this.#request.run((signal) => this.options.getResults.call(this, {
+				...request,
+				signal
+			}), (response, signal) => {
+				this.#loading = false;
+				_fr0st_query.default.remove(_fr0st_query.default.children(this.#menuNode, "[role=\"status\"]"));
+				if (!Array.isArray(response?.results)) {
+					this.#showMore = false;
+					this.#renderInfo(this.options.lang.error);
+					this.update();
+					return;
+				}
 				if (!request.offset) this.#clearResults();
-				else _fr0st_query.default.remove(_fr0st_query.default.children(this.#menuNode, "[role=\"status\"]"));
 				this.#offset = request.offset + response.results.length;
 				this.#showMore = Boolean(response.showMore) && response.results.length > 0;
 				this.#renderResults(normalizeValues(response.results, this.options.trimValue));
-			} catch {
-				if (this.node && id === this.#request.generation) {
-					this.#showMore = false;
-					_fr0st_query.default.remove(_fr0st_query.default.children(this.#menuNode, "[role=\"status\"]"));
-					this.#renderInfo(this.options.lang.error);
-				}
-			} finally {
-				if (this.node && id === this.#request.generation) {
-					this.#request.finish(id);
-					this.#loading = false;
-					this.update();
-					if (this.#showMore && _fr0st_query.default.height(this.#menuNode, { boxSize: _fr0st_query.default.SCROLL_BOX }) <= _fr0st_query.default.height(this.#menuNode)) this.#scrollHandler();
-				}
-			}
+				if (signal.aborted) return;
+				this.update();
+				if (this.#showMore && _fr0st_query.default.height(this.#menuNode, { boxSize: _fr0st_query.default.SCROLL_BOX }) <= _fr0st_query.default.height(this.#menuNode)) this.#scrollHandler();
+			}).catch((error) => this.#renderError(error));
 		}
 		/**
 		* Updates the active suggestion and accessible descendant reference.
@@ -671,6 +647,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		#getLocalResults(term) {
 			if (!term) return this.#data;
 			const options = this.options;
+			if (this.options.isMatch === _fr0st_ui.menuSearch.isMatch && this.options.sortResults === _fr0st_ui.menuSearch.sortResults) return _fr0st_ui.menuSearch.search(this.#data, term);
 			return this.#data.filter((value) => options.isMatch.call(this, value, term)).sort((a, b) => options.sortResults.call(this, a, b, term));
 		}
 		/**
@@ -700,7 +677,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 				this.#loadResults(term ? {
 					offset,
 					term
-				} : { offset }, this.#request.generation);
+				} : { offset });
 			} else this.#renderResults(this.#getLocalResults(term));
 			this.update();
 		}
@@ -865,6 +842,17 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 			if (!this.node) return;
 			if (typeof content === "string") _fr0st_query.default.setHtml(element, this.options.sanitize.call(this, content));
 			else if (_fr0st_query.default._isElement(content) && content !== element) _fr0st_query.default.append(element, content);
+		}
+		/**
+		* Discards partial results and exposes the original renderer exception.
+		* @param {*} error The rendering failure.
+		*/
+		#renderError(error) {
+			if (!this.node) return;
+			this.#showMore = false;
+			this.#clearResults();
+			this.update();
+			_fr0st_query.default.triggerEvent(this.node, "rendererror.ui.tagsinput", { detail: { error } });
 		}
 		/**
 		* Appends a sanitized status message.

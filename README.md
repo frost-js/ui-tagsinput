@@ -345,6 +345,7 @@ Events are dispatched on the native select:
 
 | Event | Description |
 | --- | --- |
+| `rendererror.ui.tagsinput` | Remote rendering failed. Partial results are cleared and `event.detail.error` contains the original error. |
 | `change.ui.tagsinput` | An effective user selection/removal changed the value. |
 | `show.ui.tagsinput` | Before opening; cancel with `event.preventDefault()`. |
 | `shown.ui.tagsinput` | The opening transition completed. |

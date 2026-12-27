@@ -23,6 +23,28 @@ test.describe('TagsInput remote results', () => {
         });
     });
 
+    test('reports a renderer failure without partial results or a loading error', async ({ page }) => {
+        await page.evaluate(() => {
+            const node = document.querySelector('#tags');
+            $.addEvent(node, 'rendererror.ui.tagsinput', (event) => window.failure = event.detail.error.message);
+            UI.TagsInput.init(node, {
+                minSearch: 0,
+                debounce: 0,
+                getResults: () => ({ results: ['Orange', 'Banana'] }),
+                renderResult(item) {
+                    const text = item.text ?? item;
+                    if (text === 'Banana') {
+                        throw new Error('Invalid renderer');
+                    }
+                    return text;
+                },
+            }).show();
+        });
+        await expect.poll(() => page.evaluate(() => window.failure)).toBe('Invalid renderer');
+        await expect(page.getByRole('option')).toHaveCount(0);
+        await expect(page.getByRole('status')).toHaveCount(0);
+    });
+
     test.describe('responses', () => {
         test('hides suggestions for an empty response', async ({ page }) => {
             await page.evaluate(() => UI.TagsInput.init($.findOne('#tags'), {
