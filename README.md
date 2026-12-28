@@ -19,7 +19,7 @@ Editable tags for Frost UI, with free text, local and asynchronous suggestions, 
 - Validation, trimming, selection limits, and configurable confirmation keys
 - Keyboard navigation, accessible labels, and native required/disabled behavior
 - Silent programmatic updates, form submission, and reset synchronization
-- Filled and outline Frost UI v4 styles, three sizes, theme tokens, and RTL layouts
+- Filled and outline Frost UI styles, three sizes, theme tokens, and RTL layouts
 - Native `TagsInput` class and `tagsinput` fQuery plugin
 - Existing-instance reuse with frozen resolved options
 - Prebuilt ESM and UMD bundles with source maps
@@ -309,6 +309,7 @@ Data attributes configure options; they do not initialize TagsInput by themselve
 
 | Method | Returns | Description |
 | --- | --- | --- |
+| `TagsInput.getInstance(node)` | `TagsInput \| null` | Look up the existing instance without creating one. |
 | `TagsInput.init(node, options?)` | `TagsInput` | Return the existing instance for an element or create one. |
 | `add(value)` | `void` | Silently add a string or number after normalization. |
 | `disable()` | `void` | Disable native/generated controls and close the menu. |
@@ -327,7 +328,7 @@ Data attributes configure options; they do not initialize TagsInput by themselve
 | `toggle()` | `void` | Toggle suggestions. |
 | `update()` | `void` | Refresh the menu position. |
 
-Disposal restores the select's original hiding state, `tabindex`, and `aria-hidden`, while preserving option identities, labels, reset defaults, and current values. Reinitialize to create a new instance after disposal. Private fields and methods are not extension points.
+Disposal restores the select's original hiding state, `tabindex`, and `aria-hidden`, while preserving option identities, labels, reset defaults, and current values. Reinitialize to create a new instance after disposal.
 
 ## Lifecycle
 
@@ -383,7 +384,7 @@ $('#tags').tagsinput('hide');
 $('#tags').tagsinput('dispose');
 ```
 
-Pass an options object to initialize every matched element, or pass a public method name followed by its arguments. The first component or method result is returned.
+Pass options to initialize each matched element or a method name followed by its arguments. The call returns the first instance or method result and does not support chaining. Calling `dispose` skips elements without an instance. Other methods initialize missing instances automatically.
 
 ## Accessibility
 
@@ -480,25 +481,9 @@ Set `dir="rtl"` on the document, an ancestor, or the select before initializatio
 
 ## Development
 
-Install dependencies with `npm ci`, then install Playwright browsers with `npx playwright install --with-deps`.
+From a source checkout, run `npm ci` and `npm run build`, then open [the demo](./demo/index.html) in your browser. The demo loads its dependencies from jsDelivr.
 
-```bash
-npm test
-npm run lint
-npm run build
-```
-
-`npm run lint` checks JavaScript, SCSS and unused Sass variables. Run `npm run lint:sass:unused` for the unused variable check alone.
-
-`npm test` rebuilds the bundles, then runs the Playwright suite in Chromium, Firefox, and WebKit. `npm run test:browser` runs the suite against the existing bundles, so rebuild after changing source files.
-
-After building, `npm run test:coverage` runs Chromium tests and writes coverage reports to `coverage/`.
-
-The test server uses port `3019` by default. Set `PORT` to use a different port.
-
-`npm run test:headed` and `npm run test:ui` also use the existing bundles and open headed browsers or the Playwright UI.
-
-After building, open [`demo/index.html`](./demo/index.html) in your browser. The demo uses the local build and loads its dependencies from jsDelivr.
+See [Contributing](./CONTRIBUTING.md) for linting and test instructions.
 
 ## License
 
