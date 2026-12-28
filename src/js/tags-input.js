@@ -495,7 +495,8 @@ export default class TagsInput extends BaseComponent {
     #cancelSearch() {
         this.#loadResults?.cancel();
         this.#loading = false;
-        return this.#request.cancel() && Boolean(this.node && !this.#disposing);
+        this.#request.cancel();
+        return Boolean(this.node && !this.#disposing && !this.#loading);
     }
 
     /**
@@ -829,18 +830,7 @@ export default class TagsInput extends BaseComponent {
             return this.#data;
         }
 
-        const options = this.options;
-        if (menuSearch.usesDefaults(options)) {
-            return menuSearch.search(this.#data, term);
-        }
-
-        const results = this.#data.filter((value) =>
-            options.isMatch.call(this, value, term),
-        );
-
-        return results.sort((a, b) =>
-            options.sortResults.call(this, a, b, term),
-        );
+        return menuSearch.search(this.#data, term, this);
     }
 
     /**

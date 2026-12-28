@@ -440,7 +440,8 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		#cancelSearch() {
 			this.#loadResults?.cancel();
 			this.#loading = false;
-			return this.#request.cancel() && Boolean(this.node && !this.#disposing);
+			this.#request.cancel();
+			return Boolean(this.node && !this.#disposing && !this.#loading);
 		}
 		/**
 		* Clears results and the editor's active descendant reference.
@@ -634,9 +635,7 @@ _fr0st_query = __toESM(_fr0st_query, 1);
 		*/
 		#getLocalResults(term) {
 			if (!term) return this.#data;
-			const options = this.options;
-			if (_fr0st_ui.menuSearch.usesDefaults(options)) return _fr0st_ui.menuSearch.search(this.#data, term);
-			return this.#data.filter((value) => options.isMatch.call(this, value, term)).sort((a, b) => options.sortResults.call(this, a, b, term));
+			return _fr0st_ui.menuSearch.search(this.#data, term, this);
 		}
 		/**
 		* Loads suggestions for the current editor value.

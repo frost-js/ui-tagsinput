@@ -409,7 +409,8 @@ var TagsInput = class extends BaseComponent {
 	#cancelSearch() {
 		this.#loadResults?.cancel();
 		this.#loading = false;
-		return this.#request.cancel() && Boolean(this.node && !this.#disposing);
+		this.#request.cancel();
+		return Boolean(this.node && !this.#disposing && !this.#loading);
 	}
 	/**
 	* Clears results and the editor's active descendant reference.
@@ -603,9 +604,7 @@ var TagsInput = class extends BaseComponent {
 	*/
 	#getLocalResults(term) {
 		if (!term) return this.#data;
-		const options = this.options;
-		if (menuSearch.usesDefaults(options)) return menuSearch.search(this.#data, term);
-		return this.#data.filter((value) => options.isMatch.call(this, value, term)).sort((a, b) => options.sortResults.call(this, a, b, term));
+		return menuSearch.search(this.#data, term, this);
 	}
 	/**
 	* Loads suggestions for the current editor value.
